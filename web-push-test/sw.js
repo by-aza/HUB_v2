@@ -1,3 +1,23 @@
+/* Versiunea se schimbă la fiecare actualizare a workerului de test. */
+const WORKER_VERSION = "2";
+
+/* Activează actualizarea pe aceeași înregistrare și preia paginile din scope. */
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+/* Răspunde paginii direct din instanța interogată. */
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SKIP_WAITING") {
+    event.waitUntil(self.skipWaiting());
+  } else if (event.data?.type === "GET_WORKER_VERSION") {
+    event.ports[0]?.postMessage({ version: WORKER_VERSION });
+  }
+});
+
 /* Notificarea de test afișată de sistem, inclusiv cu pagina închisă. */
 self.addEventListener("push", (event) => {
   const receivedAt = new Date().toISOString();
@@ -11,11 +31,11 @@ self.addEventListener("push", (event) => {
     // Payloadurile vechi rămân afișabile fără marcajul serverului.
   }
   event.waitUntil(self.registration.showNotification("HUB Auto", {
-    body: `Test Web Push · UTC\nTrimis: ${sentAt ?? "indisponibil"}\nPrimit: ${receivedAt}`,
+    body: `Test Web Push · Worker v${WORKER_VERSION} · UTC\nPrimit: ${receivedAt}\nTrimis: ${sentAt ?? "indisponibil"}`,
     icon: "/icons/192x192.png",
     tag: "hub-web-push-test",
     renotify: true,
-    data: { sentAt, receivedAt },
+    data: { workerVersion: WORKER_VERSION, sentAt, receivedAt },
   }));
 });
 

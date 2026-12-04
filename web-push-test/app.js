@@ -10,6 +10,8 @@
   const enable = document.getElementById("enable");
   const disable = document.getElementById("disable");
   const send = document.getElementById("send");
+  const workerVersion = document.getElementById("worker-version");
+  const checkWorkerUpdate = document.getElementById("check-worker-update");
   const permissions = { granted: "Acordată", denied: "Blocată", default: "Nesolicitată" };
   const defaultCooldownSeconds = 30;
 
@@ -207,12 +209,101 @@
     return "Funcția Edge nu a putut finaliza trimiterea.";
   }
 
+  /* Cere versiunea instanței active. Un worker vechi poate să nu răspundă. */
+  function readWorkerVersion(worker) {
+    return new Promise((resolve) => {
+      const channel = new MessageChannel();
+      const timer = setTimeout(() => finish(null), 2000);
+      function finish(version) {
+        clearTimeout(timer);
+        channel.port1.close();
+        resolve(version);
+      }
+      channel.port1.onmessage = ({ data }) => {
+        finish(typeof data?.version === "string" && data.version ? data.version : null);
+      };
+      try {
+        worker.postMessage({ type: "GET_WORKER_VERSION" }, [channel.port2]);
+      } catch {
+        channel.port2.close();
+        finish(null);
+      }
+    });
+  }
+
+  /* Urmărește instalarea fără reîncărcarea paginii sau recrearea abonamentului. */
+  function monitorWorker(workerRegistration, scriptURL) {
+    const observed = new WeakSet();
+    const activationRequested = new WeakSet();
+    let activeWorker;
+    let version = "Se citește…";
+    let checking = false;
+    let updateFailed = false;
+
+    function syncWorker() {
+      const { installing, waiting, active } = workerRegistration;
+      for (const worker of [installing, waiting, active]) {
+        if (worker && !observed.has(worker)) {
+          observed.add(worker);
+          worker.addEventListener("statechange", syncWorker);
+        }
+      }
+      if (waiting?.scriptURL === scriptURL && waiting.state === "installed" &&
+          !activationRequested.has(waiting)) {
+        activationRequested.add(waiting);
+        waiting.postMessage({ type: "SKIP_WAITING" });
+      }
+
+      const current = active?.scriptURL === scriptURL && active.state === "activated" ? active : null;
+      if (current !== activeWorker) {
+        activeWorker = current;
+        version = "Se citește…";
+        if (current) {
+          void readWorkerVersion(current).then((reported) => {
+            if (workerRegistration.active !== current || current.state !== "activated") return;
+            version = reported ? `v${reported}` : "Versiune neraportată";
+            syncWorker();
+          });
+        }
+      }
+
+      const status = waiting ? "Actualizare în așteptare" :
+        installing || active?.state === "activating" ? "Actualizare în curs" :
+        checking ? "Se verifică actualizările…" :
+        updateFailed ? "Verificarea actualizărilor a eșuat" : "";
+      workerVersion.textContent = [current ? version : "Fără worker activ", status].filter(Boolean).join(" · ");
+    }
+
+    async function checkForUpdate() {
+      if (checking) return;
+      checking = true;
+      updateFailed = false;
+      checkWorkerUpdate.disabled = true;
+      syncWorker();
+      try {
+        await workerRegistration.update();
+      } catch {
+        updateFailed = true;
+      } finally {
+        checking = false;
+        checkWorkerUpdate.disabled = false;
+        syncWorker();
+      }
+    }
+
+    workerRegistration.addEventListener("updatefound", syncWorker);
+    navigator.serviceWorker.addEventListener("controllerchange", syncWorker);
+    checkWorkerUpdate.addEventListener("click", checkForUpdate);
+    void checkForUpdate();
+  }
+
   /* Înregistrare dedicată, fără a folosi un worker activ al altei rute. */
   async function start() {
     if (!isSecureContext || !("serviceWorker" in navigator) ||
         !("PushManager" in window) || !("Notification" in window)) {
       permissionLabel.textContent = "Indisponibilă";
       subscriptionLabel.textContent = "Indisponibil";
+      workerVersion.textContent = "Indisponibil";
       result.textContent = "Web Push necesită HTTPS și un browser compatibil. Pe iPhone sau iPad, deschide pagina din aplicația adăugată pe ecranul principal.";
       return;
     }
@@ -234,7 +325,12 @@
       render();
     });
 
-    const worker = await navigator.serviceWorker.register(workerPath, { scope });
+    const worker = await navigator.serviceWorker.register(workerPath, { scope, updateViaCache: "none" });
+    const scriptURL = new URL(workerPath, location.origin).href;
+    if (worker.scope !== new URL(scope, location.origin).href) {
+      throw new Error("Înregistrarea workerului nu corespunde rutei de test.");
+    }
+    monitorWorker(worker, scriptURL);
     const activating = worker.installing || worker.waiting || worker.active;
     if (!activating) throw new Error("Workerul de test nu a pornit.");
     if (!worker.active || worker.active.state !== "activated") {
@@ -254,8 +350,7 @@
         check();
       });
     }
-    if (worker.scope !== new URL(scope, location.origin).href ||
-        worker.active?.scriptURL !== new URL(workerPath, location.origin).href) {
+    if (worker.active?.scriptURL !== scriptURL) {
       throw new Error("Workerul activ nu corespunde rutei de test.");
     }
     registration = worker;

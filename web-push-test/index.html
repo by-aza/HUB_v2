@@ -38,11 +38,14 @@
     <dl>
       <dt>Permisiune</dt><dd id="permission">Se verifică…</dd>
       <dt>Abonament</dt><dd id="subscription">Se verifică…</dd>
+      <!-- Versiunea raportată de workerul activ și starea actualizării. -->
+      <dt>Service Worker</dt><dd id="worker-version" aria-live="polite">Se verifică…</dd>
     </dl>
     <div class="actions">
       <button id="enable" type="button" disabled>Activează pe acest dispozitiv</button>
       <button id="disable" type="button" disabled>Dezactivează pe acest dispozitiv</button>
       <button id="send" type="button" disabled>Trimite testul</button>
+      <button id="check-worker-update" type="button" disabled>Verifică workerul</button>
     </div>
     <p id="result" role="status" aria-live="polite"></p>
   </main>
