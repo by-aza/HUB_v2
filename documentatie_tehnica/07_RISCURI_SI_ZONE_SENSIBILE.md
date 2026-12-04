@@ -49,7 +49,7 @@ Acest document inventariază riscuri; nu schimbă producția și nu prescrie act
 | R03 | Critic | Edge Alerte | `trimite-alerte` are `verify_jwt=false` și folosește service role | invocare abuzivă, spam, consum de resurse și acces privilegiat indirect |
 | R04 | Ridicat | Profiluri | `auth_profiles` fără RLS; loginul caută porecla înainte de autentificare | enumerare de profiluri/email și ocolirea modelului de permisiuni la acces direct |
 | R05 | Ridicat | View stoc | advisor: `stoc_view_curent` este Security Definer | view-ul poate expune date cu drepturile creatorului |
-| R06 | Ridicat | Funcții SQL | funcții Security Definer executabile de roluri largi; `handle_new_user` cu search_path mutabil | suprafață de escaladare sau comportament neașteptat dacă funcțiile evoluează |
+| R06 | Ridicat | Funcții SQL | funcții Security Definer executabile de roluri largi (inclusiv `handle_new_user`, al cărei `search_path` este fixat din 24.11.2026) | suprafață de escaladare sau comportament neașteptat dacă funcțiile evoluează |
 | R07 | Ridicat | Audit | `audit_logs` fără RLS; inserare directă din browser; acoperire neuniformă | jurnal alterabil/incomplet, nepotrivit ca dovadă de conformitate |
 | R08 | Ridicat | Migrații | LAB are doar migrarea veche versionată și două fișiere noi neversionate; schema live a evoluat | reproducere/recuperare dificilă și drift între copii |
 | R09 | Ridicat | Config alerte | `config_alerte` și `flota_auto` sunt consumate de o funcție cu service role; primul nu are RLS | alerte incorecte, destinatari greșiți, expunere de date flotă |

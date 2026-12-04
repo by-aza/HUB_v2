@@ -48,6 +48,10 @@ Această actualizare documentară nu a executat SQL și nu a aplicat migrări pe
   - Înlocuiește politica de inserare: `hub_personal_insert_unlinked` permite INSERT numai pentru Admin / `admin_echipe` și forțează `user_id IS NULL` la creare (persoanele se creează fără cont asociat);
   - **Fără DELETE și fără UNIQUE pe user_id:** tabela nu primește DELETE, iar `user_id` nu are constrângere UNIQUE în DB (același cont poate fi asociat la multiple departamente ale aceluiași angajat; unicitatea pe persoană este validată de interfața Admin).
 
+- [`20261124150000_handle_new_user_email_search_path.sql`](../supabase/migrations/20261124150000_handle_new_user_email_search_path.sql) (documentat după aplicare manuală pe producție, 24.11.2026; neaplicat din repository):
+  - `handle_new_user()` (`SECURITY DEFINER`, `SET search_path TO ''`) inserează în `auth_profiles` `id`, `email = NEW.email`, `nume/prenume/telefon = ''` și `rol_id = 3`;
+  - backfill idempotent al emailurilor lipsă din `auth.users`; nu modifică granturile `EXECUTE`, RLS sau roluri.
+
 ### 2. Politici RLS și restricții pe operații
 - **Atelier Rapid:** SELECT (`hub_atelier_read`), INSERT (`hub_atelier_insert`) și UPDATE (`hub_atelier_update`) sunt strict izolate pe mașinile deschise și repartizate activ; nu se acordă DELETE;
 - **Asociere conturi personal:** legarea conturilor este permisă doar prin UPDATE de către administratori; inserarea forțează `user_id = NULL` prin `hub_personal_insert_unlinked`;
@@ -819,7 +823,7 @@ Granturile standard pentru rolurile API `anon` și/sau `authenticated` există p
 | `create_deviz_final_from_constatare(bigint,jsonb,jsonb)` | invoker | validează autentificarea, permisiunea, payload-ul și unicitatea; inserează atomic antetul și liniile |
 | `handle_new_user()` | `SECURITY DEFINER` | trigger de creare profil după un utilizator nou Auth |
 
-`handle_new_user()` inserează `rol_id = 3`. Comentariul din cod indică „Mecanic”, dar catalogul curent spune că rolul 3 este `Birou`; această discrepanță este explicită și nu trebuie interpretată automat.
+`handle_new_user()` inserează `email = NEW.email` și `rol_id = 3`, cu `search_path` fixat la gol (verificat live 24.11.2026). Rolul 3 este `Birou` în catalogul curent; vechiul comentariu „Mecanic” nu mai există în definiția live (funcția nu are comentariu). Rolul implicit rămâne decizie de business neschimbată.
 
 ### 5.3 Funcții private
 
@@ -833,7 +837,7 @@ Granturile standard pentru rolurile API `anon` și/sau `authenticated` există p
 - `auth.users` după inserare → `handle_new_user()`;
 - `comenzi_piese_sh` înainte de update → funcția de metadate private.
 
-Advisorul indică un `search_path` mutabil pentru `handle_new_user()`. Drepturile `EXECUTE` pentru unele funcții `SECURITY DEFINER` sunt acordate prea larg (inclusiv `anon`/`authenticated`), ceea ce necesită revizuire.
+`search_path` al `handle_new_user()` este fixat (nu mai este mutabil). Drepturile `EXECUTE` pentru unele funcții `SECURITY DEFINER` sunt acordate prea larg (inclusiv `anon`/`authenticated`), ceea ce necesită revizuire.
 
 ## 6. Storage
 
@@ -891,7 +895,7 @@ Această documentație descrie schema remote curentă, nu doar migrarea prezent�
 ### Securitate
 
 - **istoric depășit (12.10.2026):** avertismentul Security Definer pentru `stoc_view_curent`; producția verificată la 03.11.2026 are `security_invoker=true`;
-- `handle_new_user` cu `search_path` mutabil;
+- **istoric depășit (24.11.2026):** `handle_new_user` cu `search_path` mutabil; acum fixat la gol;
 - **istoric depășit (12.10.2026):** 19 tabele publice fără RLS; la 03.11.2026 producția are 0 tabele publice cu RLS dezactivat;
 - extensia `pg_net` instalată în schema `public`;
 - funcții `SECURITY DEFINER` executabile de roluri largi;

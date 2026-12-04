@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14161c">
+  <!-- Cheia publică VAPID pentru originea de test. -->
+  <meta name="web-push-vapid-public-key" content="BFegDp7m72iOM8dUDmd5lEBsdLOwq2FSg8q5sXKrFW5qVKrWB5j4Udap6wTM2LXSh57xnVncr2e4hSfRXfW50JQ">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="/icons/192x192.png">
+  <title>Test Web Push · HUB Auto</title>
+  <style>
+    /* Fundalul paginii și fontul interfeței. */
+    :root { color-scheme: dark; font: 100%/1.5 system-ui, sans-serif; color: #eef0f6; background: #14161c; }
+    body { margin: 0; padding: clamp(1rem, 5vw, 3rem); }
+    /* Cardul de test și starea dispozitivului. */
+    main { max-width: 34rem; margin: auto; padding: clamp(1rem, 4vw, 2rem); background: #1d2029; border: 1px solid #373c49; border-radius: 1rem; }
+    h1 { margin: 0 0 1rem; font-size: clamp(1.5rem, 5vw, 2rem); }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1rem; }
+    dt { color: #bec6d6; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    /* Butoanele se așază pe mai multe rânduri pe mobil. */
+    .actions { display: flex; flex-wrap: wrap; gap: .625rem; margin-top: 1.25rem; }
+    button { min-height: 2.75rem; padding: .5rem .85rem; border: 1px solid #59667d; border-radius: .5rem; background: #293448; font: inherit; color: inherit; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    #send { background: #39558a; }
+    #result { margin-bottom: 0; min-height: 1.5em; overflow-wrap: anywhere; }
+  </style>
+  <!-- Clientul și sesiunea folosite deja de HUB. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="/js/config.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Test Web Push</h1>
+    <dl>
+      <dt>Permisiune</dt><dd id="permission">Se verifică…</dd>
+      <dt>Abonament</dt><dd id="subscription">Se verifică…</dd>
+    </dl>
+    <div class="actions">
+      <button id="enable" type="button" disabled>Activează pe acest dispozitiv</button>
+      <button id="disable" type="button" disabled>Dezactivează pe acest dispozitiv</button>
+      <button id="send" type="button" disabled>Trimite testul</button>
+    </div>
+    <p id="result" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

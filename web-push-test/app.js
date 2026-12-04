@@ -1,0 +1,230 @@
+(() => {
+  const scope = "/web-push-test/";
+  const workerPath = scope + "sw.js";
+  const table = "web_push_test_subscriptions";
+  const login = "/modules/admin/login.html?returnTo=" + encodeURIComponent(scope + "index.html");
+  const vapidPublic = document.querySelector('meta[name="web-push-vapid-public-key"]').content.trim();
+  const permissionLabel = document.getElementById("permission");
+  const subscriptionLabel = document.getElementById("subscription");
+  const result = document.getElementById("result");
+  const enable = document.getElementById("enable");
+  const disable = document.getElementById("disable");
+  const send = document.getElementById("send");
+  const permissions = { granted: "Acordată", denied: "Blocată", default: "Nesolicitată" };
+
+  let registration;
+  let userId;
+  let subscription;
+  let registered = false;
+  let pendingEndpoint;
+  let working = false;
+  let sessionChanged = false;
+
+  /* Cheia publică P-256 se citește din pagină și se transmite browserului în format binar. */
+  const applicationServerKey = /^[A-Za-z0-9_-]{87}$/.test(vapidPublic)
+    ? Uint8Array.from(atob(vapidPublic.replace(/-/g, "+").replace(/_/g, "/") + "="),
+      (character) => character.charCodeAt(0))
+    : null;
+  const configured = applicationServerKey?.[0] === 4;
+
+  function render() {
+    permissionLabel.textContent = permissions[Notification.permission];
+    const pending = subscription && subscription.endpoint === pendingEndpoint;
+    subscriptionLabel.textContent = registered
+      ? "Înregistrat pentru contul curent"
+      : subscription ? (pending ? "Înregistrare incompletă" : "Abonament local neasociat contului")
+        : "Neînregistrat pe acest dispozitiv";
+    const locked = working || sessionChanged || !registration || !userId;
+    enable.disabled = locked || !configured || Notification.permission === "denied" ||
+      registered || Boolean(subscription && !pending);
+    disable.disabled = locked || !subscription;
+    send.disabled = locked;
+  }
+
+  /* Sesiunea acțiunii rămâne legată de contul verificat la deschiderea paginii. */
+  function assertSession(session) {
+    if (sessionChanged || session?.user.id !== userId) {
+      throw new Error("Sesiunea s-a schimbat. Reîncarcă pagina înainte de a continua.");
+    }
+  }
+
+  async function refreshStatus() {
+    subscription = await registration.pushManager.getSubscription();
+    registered = false;
+    if (subscription) {
+      const { data, error } = await supabaseClient.from(table).select("endpoint")
+        .eq("user_id", userId).eq("endpoint", subscription.endpoint).maybeSingle();
+      if (error) throw new Error("Starea abonamentului nu poate fi citită. Verifică migrarea și sesiunea.");
+      registered = Boolean(data);
+      if (registered) pendingEndpoint = undefined;
+    }
+  }
+
+  /* Acțiunile UI se execută pe rând și afișează rezultate fără endpointuri sau chei. */
+  async function perform(action) {
+    if (working || sessionChanged) return;
+    working = true;
+    render();
+    let message;
+    try {
+      message = await action();
+    } catch (error) {
+      message = error instanceof Error ? error.message : "Operația a eșuat.";
+    }
+    try {
+      await refreshStatus();
+    } catch {
+      message += " Starea abonamentului nu a putut fi confirmată.";
+    } finally {
+      working = false;
+      result.textContent = sessionChanged ? "Sesiunea s-a schimbat. Reîncarcă pagina." : message;
+      render();
+    }
+  }
+
+  enable.addEventListener("click", () => perform(async () => {
+    // Cererea de permisiune pornește direct din gestul utilizatorului.
+    const permission = Notification.permission === "granted"
+      ? "granted" : await Notification.requestPermission();
+    if (permission !== "granted") return "Permisiunea pentru notificări nu a fost acordată.";
+
+    if (sessionChanged) throw new Error("Sesiunea s-a schimbat. Reîncarcă pagina.");
+    subscription = await registration.pushManager.getSubscription();
+    if (subscription && subscription.endpoint !== pendingEndpoint) {
+      return "Dezactivează mai întâi abonamentul local, apoi activează-l pentru contul curent.";
+    }
+    if (!subscription) {
+      try {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        });
+      } catch {
+        throw new Error("Browserul nu a putut crea abonamentul. Verifică cheia VAPID și setările browserului.");
+      }
+      pendingEndpoint = subscription.endpoint;
+    }
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    assertSession(session);
+    const { endpoint, keys } = subscription.toJSON();
+    if (!keys?.p256dh || !keys?.auth) throw new Error("Browserul nu a returnat cheile abonamentului.");
+    const { error } = await supabaseClient.from(table).insert({
+      user_id: userId, endpoint, p256dh: keys.p256dh, auth: keys.auth,
+    });
+    if (error) {
+      await refreshStatus();
+      if (!registered) throw new Error("Abonamentul nu a putut fi salvat. Poți reîncerca sau dezactiva abonamentul local.");
+    }
+    return "Notificările sunt active pe acest dispozitiv.";
+  }));
+
+  disable.addEventListener("click", () => perform(async () => {
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    assertSession(session);
+    const current = await registration.pushManager.getSubscription();
+    if (!current) return "Dispozitivul nu are un abonament local.";
+
+    // Întâi ștergem rândul propriu, astfel încât revocarea locală să poată fi reîncercată.
+    const { error } = await supabaseClient.from(table).delete()
+      .eq("user_id", userId).eq("endpoint", current.endpoint);
+    if (error) throw new Error("Abonamentul din cont nu a putut fi șters. Reîncearcă.");
+    assertSession(session);
+    try {
+      const unsubscribed = await current.unsubscribe();
+      if (!unsubscribed && (await registration.pushManager.getSubscription())?.endpoint === current.endpoint) {
+        throw new Error();
+      }
+    } catch {
+      throw new Error("Abonamentul a fost eliminat din cont. Reîncearcă dezactivarea în browser.");
+    }
+    pendingEndpoint = undefined;
+    return "Notificările au fost dezactivate pe acest dispozitiv.";
+  }));
+
+  function summarize({ accepted, expired, failed }) {
+    if (accepted + expired + failed === 0) return "Contul nu are dispozitive înregistrate.";
+    return `Acceptate de serviciile push: ${accepted}. Expirate și eliminate: ${expired}. Eșuate: ${failed}.`;
+  }
+
+  send.addEventListener("click", () => perform(async () => {
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    assertSession(session);
+    const { data, error } = await supabaseClient.functions.invoke("web-push-test-send", {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      body: {},
+    });
+    if (!error) return summarize(data);
+    const details = await error.context?.json?.().catch(() => null);
+    if (details?.code === "RATE_LIMITED") return "Așteaptă 30 de secunde înainte de un nou test.";
+    if (details?.code === "SUBSCRIPTIONS_UNAVAILABLE") return "Citirea abonamentelor a eșuat. " + summarize(details);
+    if (details?.code === "NOT_CONFIGURED" || details?.code === "ORIGIN_DENIED") {
+      return "Funcția Edge nu este configurată pentru această origine.";
+    }
+    throw new Error("Testul nu a putut fi trimis. Verifică sesiunea și disponibilitatea funcției Edge.");
+  }));
+
+  /* Înregistrare dedicată, fără a folosi un worker activ al altei rute. */
+  async function start() {
+    if (!isSecureContext || !("serviceWorker" in navigator) ||
+        !("PushManager" in window) || !("Notification" in window)) {
+      permissionLabel.textContent = "Indisponibilă";
+      subscriptionLabel.textContent = "Indisponibil";
+      result.textContent = "Web Push necesită HTTPS și un browser compatibil. Pe iPhone sau iPad, deschide pagina din aplicația adăugată pe ecranul principal.";
+      return;
+    }
+
+    const { data: { user }, error } = await supabaseClient.auth.getUser();
+    if (!user || error) {
+      if (error?.name === "AuthSessionMissingError" || error?.status === 401 || (!user && !error)) {
+        location.replace(login);
+        return;
+      }
+      throw new Error("Sesiunea HUB nu a putut fi verificată.");
+    }
+    if (user.is_anonymous) throw new Error("Autentifică-te cu un cont HUB.");
+    userId = user.id;
+    supabaseClient.auth.onAuthStateChange((_event, session) => {
+      if (session?.user.id === userId) return;
+      sessionChanged = true;
+      result.textContent = "Sesiunea s-a schimbat. Reîncarcă pagina.";
+      render();
+    });
+
+    const worker = await navigator.serviceWorker.register(workerPath, { scope });
+    const activating = worker.installing || worker.waiting || worker.active;
+    if (!activating) throw new Error("Workerul de test nu a pornit.");
+    if (!worker.active || worker.active.state !== "activated") {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => finish(new Error("Activarea workerului de test a expirat.")), 15000);
+        function finish(error) {
+          clearTimeout(timer);
+          activating.removeEventListener("statechange", check);
+          if (error) reject(error);
+          else resolve();
+        }
+        function check() {
+          if (activating.state === "activated") finish();
+          if (activating.state === "redundant") finish(new Error("Workerul de test nu a putut fi activat."));
+        }
+        activating.addEventListener("statechange", check);
+        check();
+      });
+    }
+    if (worker.scope !== new URL(scope, location.origin).href ||
+        worker.active?.scriptURL !== new URL(workerPath, location.origin).href) {
+      throw new Error("Workerul activ nu corespunde rutei de test.");
+    }
+    registration = worker;
+    await refreshStatus();
+    render();
+    if (!configured && !sessionChanged) result.textContent = "Cheia publică VAPID trebuie configurată în pagina de test.";
+  }
+
+  start().catch((error) => {
+    registration = undefined;
+    subscriptionLabel.textContent = "Indisponibil";
+    result.textContent = typeof supabaseClient === "undefined"
+      ? "Clientul Supabase HUB nu s-a încărcat."
+      : error.message;
+  });
+})();

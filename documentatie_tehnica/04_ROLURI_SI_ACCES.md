@@ -52,7 +52,7 @@ Autentificarea este furnizată de Supabase Auth. Pentru fiecare utilizator, apli
 - `rol_id`, legat de `auth_roles`;
 - obiectul JSONB `permissions`, cu permisiuni granulare.
 
-Un trigger pe `auth.users` execută `handle_new_user()` și creează profilul cu `rol_id = 3`. În schema curentă, rolul 3 este `Birou`, deși comentariul funcției spune „Mecanic”. Schema efectivă are prioritate asupra comentariului, dar discrepanța trebuie corectată înainte de noi automatizări de onboarding.
+Un trigger pe `auth.users` execută `handle_new_user()` și creează profilul cu `email = NEW.email` și `rol_id = 3` (verificat live 24.11.2026; detalii în `03_SUPABASE.md`). În schema curentă, rolul 3 este `Birou`; definiția live nu mai conține comentariul „Mecanic”. Alinierea rolului implicit rămâne decizie de business înainte de noi automatizări de onboarding.
 
 ## 2. Roluri confirmate
 

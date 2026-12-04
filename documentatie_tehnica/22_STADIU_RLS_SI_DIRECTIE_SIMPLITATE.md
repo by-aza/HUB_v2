@@ -129,7 +129,7 @@ Inventarul istoric din 21.10.2026 consemna 16 tabele cu TRUNCATE efectiv: `admin
 
 PostgreSQL precizează că TRUNCATE și REFERENCES nu sunt supuse RLS: [documentație oficială](https://www.postgresql.org/docs/17/ddl-rowsecurity.html). În această rundă s-a folosit numai has_table_privilege pentru verificare, fără operații distructive. FK-urile și suprafața API pot limita o cale concretă de execuție; acest lucru nu justifică păstrarea unui GRANT nefolosit.
 
-Advisorii nu mai raportează tabele publice fără RLS, dar aceasta nu verifică semantica tuturor politicilor sau TRUNCATE. Alte avertismente preexistente sunt search_path pentru handle_new_user, funcții SECURITY DEFINER apelabile, extensie în public (producție) și o opțiune Auth. Sunt consemnate ca observații, fără reluarea proiectului AUTH avansat.
+Advisorii nu mai raportează tabele publice fără RLS, dar aceasta nu verifică semantica tuturor politicilor sau TRUNCATE. Alte avertismente preexistente sunt (search_path pentru handle_new_user a fost fixat ulterior, 24.11.2026) funcții SECURITY DEFINER apelabile, extensie în public (producție) și o opțiune Auth. Sunt consemnate ca observații, fără reluarea proiectului AUTH avansat.
 
 ## 5. Acces și dependențe importante
 
