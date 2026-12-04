@@ -1,9 +1,21 @@
 /* Notificarea de test afișată de sistem, inclusiv cu pagina închisă. */
 self.addEventListener("push", (event) => {
+  const receivedAt = new Date().toISOString();
+  let sentAt = null;
+  try {
+    const value = event.data?.json()?.sentAt;
+    if (typeof value === "string" && Number.isFinite(Date.parse(value))) {
+      sentAt = new Date(value).toISOString();
+    }
+  } catch {
+    // Payloadurile vechi rămân afișabile fără marcajul serverului.
+  }
   event.waitUntil(self.registration.showNotification("HUB Auto", {
-    body: "Notificare Web Push de test.",
+    body: `Test Web Push · UTC\nTrimis: ${sentAt ?? "indisponibil"}\nPrimit: ${receivedAt}`,
     icon: "/icons/192x192.png",
     tag: "hub-web-push-test",
+    renotify: true,
+    data: { sentAt, receivedAt },
   }));
 });
 

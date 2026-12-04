@@ -6,7 +6,8 @@
   <meta name="theme-color" content="#14161c">
   <!-- Cheia publică VAPID pentru originea de test. -->
   <meta name="web-push-vapid-public-key" content="BFegDp7m72iOM8dUDmd5lEBsdLOwq2FSg8q5sXKrFW5qVKrWB5j4Udap6wTM2LXSh57xnVncr2e4hSfRXfW50JQ">
-  <link rel="manifest" href="./manifest.webmanifest">
+  <!-- Manifestul folosește sesiunea Vercel pe preview-urile protejate. -->
+  <link rel="manifest" href="./manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icons/192x192.png">
   <title>Test Web Push · HUB Auto</title>
   <style>

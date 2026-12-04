@@ -29,12 +29,13 @@ async function sendToDevice(
   userId: string,
   row: Subscription,
   vapid: VapidKeys,
+  sentAt: string,
 ): Promise<"accepted" | "expired" | "failed"> {
   const url = allowedEndpoint(row.endpoint);
   if (!url) return "failed";
   try {
     const payload = await buildPushPayload(
-      { data: "HUB Web Push test", options: { ttl: 60 } },
+      { data: { sentAt }, options: { ttl: 300, urgency: "normal" } },
       { endpoint: url.href, expirationTime: null, keys: { p256dh: row.p256dh, auth: row.auth } },
       vapid,
     );
@@ -70,6 +71,7 @@ Deno.serve(async (request) => {
   headers.set("Access-Control-Allow-Origin", origin);
   headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
   headers.set("Access-Control-Allow-Headers", "authorization, apikey, x-client-info, content-type");
+  headers.set("Access-Control-Expose-Headers", "Retry-After");
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (request.method !== "POST") return reply(405, { code: "METHOD_NOT_ALLOWED" });
 
@@ -107,6 +109,8 @@ Deno.serve(async (request) => {
       return reply(429, { code: "RATE_LIMITED" });
     }
 
+    /* Marcaj UTC comun trimiterii de test și loturilor de abonamente. */
+    const sentAt = new Date().toISOString();
     /* Loturi mici cu cursor, inclusiv atunci când un abonament expirat este șters. */
     const totals = { accepted: 0, expired: 0, failed: 0 };
     let cursor = "";
@@ -114,14 +118,14 @@ Deno.serve(async (request) => {
       const { data, error } = await client.from(table).select("endpoint,p256dh,auth")
         .eq("user_id", user.id).gt("endpoint", cursor)
         .order("endpoint").limit(batchSize);
-      if (error || !data) return reply(503, { code: "SUBSCRIPTIONS_UNAVAILABLE", ...totals });
+      if (error || !data) return reply(503, { code: "SUBSCRIPTIONS_UNAVAILABLE", sentAt, ...totals });
 
-      const outcomes = await Promise.all(data.map((row) => sendToDevice(client, user.id, row, vapid)));
+      const outcomes = await Promise.all(data.map((row) => sendToDevice(client, user.id, row, vapid, sentAt)));
       for (const outcome of outcomes) totals[outcome]++;
       if (data.length < batchSize) break;
       cursor = data[data.length - 1].endpoint;
     }
-    return reply(200, totals);
+    return reply(200, { sentAt, ...totals });
   } catch {
     return reply(500, { code: "SEND_FAILED" });
   }

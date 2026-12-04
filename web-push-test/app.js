@@ -11,6 +11,7 @@
   const disable = document.getElementById("disable");
   const send = document.getElementById("send");
   const permissions = { granted: "Acordată", denied: "Blocată", default: "Nesolicitată" };
+  const defaultCooldownSeconds = 30;
 
   let registration;
   let userId;
@@ -19,6 +20,8 @@
   let pendingEndpoint;
   let working = false;
   let sessionChanged = false;
+  let cooldownUntil = 0;
+  let cooldownTimer;
 
   /* Cheia publică P-256 se citește din pagină și se transmite browserului în format binar. */
   const applicationServerKey = /^[A-Za-z0-9_-]{87}$/.test(vapidPublic)
@@ -26,6 +29,23 @@
       (character) => character.charCodeAt(0))
     : null;
   const configured = applicationServerKey?.[0] === 4;
+
+  /* Cronometrul butonului se recalculează și după revenirea din fundal. */
+  function renderSend() {
+    const remaining = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+    send.disabled = working || sessionChanged || !registration || !userId || remaining > 0;
+    send.textContent = remaining ? `Trimite testul (${remaining} s)` : "Trimite testul";
+    if (!remaining) clearInterval(cooldownTimer);
+  }
+
+  function startCooldown(retryAfter) {
+    const seconds = Number(retryAfter);
+    const duration = Number.isSafeInteger(seconds) && seconds > 0 ? seconds : defaultCooldownSeconds;
+    cooldownUntil = Date.now() + duration * 1000;
+    clearInterval(cooldownTimer);
+    cooldownTimer = setInterval(renderSend, 250);
+    renderSend();
+  }
 
   function render() {
     permissionLabel.textContent = permissions[Notification.permission];
@@ -38,7 +58,7 @@
     enable.disabled = locked || !configured || Notification.permission === "denied" ||
       registered || Boolean(subscription && !pending);
     disable.disabled = locked || !subscription;
-    send.disabled = locked;
+    renderSend();
   }
 
   /* Sesiunea acțiunii rămâne legată de contul verificat la deschiderea paginii. */
@@ -61,7 +81,7 @@
   }
 
   /* Acțiunile UI se execută pe rând și afișează rezultate fără endpointuri sau chei. */
-  async function perform(action) {
+  async function perform(action, { refreshSubscription = true } = {}) {
     if (working || sessionChanged) return;
     working = true;
     render();
@@ -72,7 +92,7 @@
       message = error instanceof Error ? error.message : "Operația a eșuat.";
     }
     try {
-      await refreshStatus();
+      if (refreshSubscription) await refreshStatus();
     } catch {
       message += " Starea abonamentului nu a putut fi confirmată.";
     } finally {
@@ -146,22 +166,46 @@
     return `Acceptate de serviciile push: ${accepted}. Expirate și eliminate: ${expired}. Eșuate: ${failed}.`;
   }
 
-  send.addEventListener("click", () => perform(async () => {
-    const { data: { session } } = await supabaseClient.auth.getSession();
+  /* Trimiterea se finalizează independent de citirea abonamentului local. */
+  send.addEventListener("click", () => {
+    if (Date.now() < cooldownUntil) return;
+    return perform(sendTest, { refreshSubscription: false });
+  });
+
+  async function sendTest() {
+    const { data: { session }, error: sessionError } = await supabaseClient.auth.getSession();
+    if (sessionError?.name === "AuthRetryableFetchError") {
+      return "Eroare de rețea la verificarea sesiunii HUB. Încearcă din nou.";
+    }
+    if (sessionError || !session) return "Sesiunea HUB lipsește sau a expirat. Autentifică-te din nou.";
     assertSession(session);
     const { data, error } = await supabaseClient.functions.invoke("web-push-test-send", {
       headers: { Authorization: `Bearer ${session.access_token}` },
       body: {},
     });
-    if (!error) return summarize(data);
-    const details = await error.context?.json?.().catch(() => null);
-    if (details?.code === "RATE_LIMITED") return "Așteaptă 30 de secunde înainte de un nou test.";
-    if (details?.code === "SUBSCRIPTIONS_UNAVAILABLE") return "Citirea abonamentelor a eșuat. " + summarize(details);
-    if (details?.code === "NOT_CONFIGURED" || details?.code === "ORIGIN_DENIED") {
+    if (!error) {
+      startCooldown();
+      return summarize(data) + (data.sentAt ? ` Ora serverului (UTC): ${data.sentAt}.` : "");
+    }
+    const response = error.context;
+    if (response?.status === 429) {
+      startCooldown(response.headers.get("Retry-After"));
+      return "Limita de trimitere a fost atinsă (HTTP 429). Urmărește cronometrul.";
+    }
+    if (response?.status === 401) return "Sesiunea HUB a fost respinsă (HTTP 401). Autentifică-te din nou.";
+    if (error.name === "FunctionsFetchError" || error.name === "FunctionsRelayError") {
+      return "Funcția Edge nu a putut fi contactată. Verifică rețeaua și configurația CORS a originii.";
+    }
+    const details = await response?.json?.().catch(() => null);
+    if (details?.code === "SUBSCRIPTIONS_UNAVAILABLE") {
+      startCooldown();
+      return "Citirea abonamentelor a eșuat. " + summarize(details);
+    }
+    if (details?.code === "NOT_CONFIGURED" || details?.code === "ORIGIN_DENIED" || response?.status === 403) {
       return "Funcția Edge nu este configurată pentru această origine.";
     }
-    throw new Error("Testul nu a putut fi trimis. Verifică sesiunea și disponibilitatea funcției Edge.");
-  }));
+    return "Funcția Edge nu a putut finaliza trimiterea.";
+  }
 
   /* Înregistrare dedicată, fără a folosi un worker activ al altei rute. */
   async function start() {
