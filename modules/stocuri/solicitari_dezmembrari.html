@@ -7,11 +7,11 @@
   <title>Solicitări Dezmembrări — HUB Auto</title>
   <link rel="icon" href="../../icons/192x192.png">
   <!-- Revizia comună încarcă stilurile și scriptul actual al modulului. -->
-  <link rel="stylesheet" href="../../css/solicitari_dezmembrari.css?v=20261205-whatsapp">
+  <link rel="stylesheet" href="../../css/solicitari_dezmembrari.css?v=20261205-whatsapp-camera">
   <!-- Clientul și sesiunea comună HUB. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="../../js/config.js"></script>
-  <script defer src="../../js/solicitari_dezmembrari.js?v=20261205-whatsapp"></script>
+  <script defer src="../../js/solicitari_dezmembrari.js?v=20261205-whatsapp-camera"></script>
 </head>
 <body>
   <main class="sd-shell">
@@ -97,11 +97,14 @@
     <form id="photo-form">
       <!-- Sursele foto apar după verificarea partajării de fișiere. -->
       <div class="sd-photo-sources" id="photo-sources" hidden>
-        <button class="sd-button" id="pick-camera" type="button">Fă o fotografie</button>
-        <button class="sd-button" id="pick-gallery" type="button">Alege din galerie</button>
+        <button class="sd-button sd-primary" id="open-photo-camera" type="button" aria-haspopup="dialog" aria-controls="photo-camera-dialog" hidden>Deschide camera</button>
+        <button class="sd-button" id="pick-camera" type="button">Camera telefonului</button>
+        <button class="sd-button" id="pick-gallery" type="button">Din galerie</button>
         <input id="photo-camera" type="file" accept="image/*" capture="environment" hidden>
         <input id="photo-gallery" type="file" accept="image/*" multiple hidden>
         <p class="sd-muted" id="photo-count" role="status"></p>
+        <!-- Miniaturi temporare cu acțiune separată de eliminare pentru fiecare poză. -->
+        <ul class="sd-photo-previews" id="photo-previews" aria-label="Fotografii selectate" hidden></ul>
       </div>
       <!-- Mesajul rămâne selectabil și când clipboardul automat este indisponibil. -->
       <label class="sd-field">
@@ -115,6 +118,22 @@
         <button class="sd-button sd-primary" id="share-photos" type="button" hidden disabled>Partajează</button>
       </footer>
     </form>
+  </dialog>
+
+  <!-- Camera live nu închide dialogul de partajare și păstrează capturile până la confirmare. -->
+  <dialog class="sd-camera-dialog" id="photo-camera-dialog" aria-labelledby="camera-title">
+    <video id="photo-camera-video" autoplay muted playsinline aria-hidden="true"></video>
+    <header class="sd-camera-header">
+      <h2 id="camera-title">Cameră</h2>
+      <button class="sd-button" id="close-photo-camera" type="button" autofocus>Închide</button>
+    </header>
+    <p class="sd-camera-status" id="photo-camera-status" role="status"></p>
+    <footer class="sd-camera-controls">
+      <!-- Banda de miniaturi se derulează fără să mute declanșatorul. -->
+      <ul class="sd-camera-previews" id="photo-camera-previews" aria-label="Fotografii capturate" hidden></ul>
+      <button class="sd-camera-shutter" id="capture-photo" type="button" aria-label="Fă o poză" disabled></button>
+      <button class="sd-button sd-camera-confirm" id="confirm-camera-photos" type="button" disabled>Adaugă pozele (0)</button>
+    </footer>
   </dialog>
 </body>
 </html>

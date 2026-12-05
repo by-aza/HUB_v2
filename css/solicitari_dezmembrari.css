@@ -217,6 +217,127 @@ textarea { resize: vertical; }
 .sd-photo-sources[hidden] { display: none; }
 .sd-photo-sources p { flex-basis: 100%; }
 
+/* Miniaturile mici au propriul scroll când selecția ocupă mai multe rânduri. */
+.sd-photo-previews {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 6px;
+  max-height: 158px;
+  overflow: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.sd-photo-previews[hidden] { display: none; }
+.sd-photo-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 70px;
+  height: 70px;
+  border: 1px solid var(--sd-line);
+  border-radius: 8px;
+  background: var(--sd-control);
+  color: var(--sd-muted);
+}
+.sd-photo-preview canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+/* Butonul suprapus păstrează o zonă tactilă de 44 px pe telefon. */
+.sd-photo-remove {
+  position: absolute;
+  inset: 0 0 auto auto;
+  display: grid;
+  place-items: start end;
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sd-text);
+}
+.sd-photo-remove span { width: 24px; border-radius: 50%; background: var(--sd-control); font: 700 18px/24px system-ui, sans-serif; }
+.sd-photo-remove:hover span { background: var(--sd-raised); }
+
+/* Camera live ocupă tot dialogul, cu butoane așezate peste previzualizare. */
+.sd-camera-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(760px, calc(100% - 24px));
+  height: min(720px, calc(100% - 24px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: #08090b;
+  color: var(--sd-text);
+}
+.sd-camera-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.sd-camera-dialog::backdrop { background: rgba(5, 8, 14, .82); }
+.sd-camera-dialog video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.sd-camera-header, .sd-camera-status, .sd-camera-controls { position: relative; }
+.sd-camera-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(10px, env(safe-area-inset-top)) 12px 10px;
+  background: linear-gradient(rgba(0, 0, 0, .8), transparent);
+}
+.sd-camera-header h2 { font-size: 16px; }
+.sd-camera-header .sd-button { min-height: 48px; }
+.sd-camera-status {
+  align-self: start;
+  justify-self: center;
+  margin: 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .78);
+}
+.sd-camera-status:empty { padding: 0; }
+
+/* Miniaturile rulabile și controalele mari rămân la îndemână și în peisaj. */
+.sd-camera-controls {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(0, 0, 0, .85) 45%);
+}
+.sd-camera-previews {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  max-width: 440px;
+  overflow-x: auto;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+}
+.sd-camera-previews[hidden] { display: none; }
+.sd-camera-previews li { flex: 0 0 48px; }
+.sd-camera-previews canvas { display: block; width: 48px; height: 48px; border-radius: 6px; }
+.sd-camera-shutter {
+  width: 72px;
+  height: 72px;
+  border: 4px solid #fff;
+  border-radius: 50%;
+  background: #f5f6f7;
+  box-shadow: inset 0 0 0 3px #20242d;
+}
+.sd-camera-shutter:disabled { opacity: .5; cursor: default; }
+.sd-button.sd-camera-confirm {
+  width: min(100%, 340px);
+  min-height: 52px;
+  border-color: #4ade80;
+  background: #22c55e;
+  color: #052e16;
+  font-size: 16px;
+}
+.sd-camera-confirm:not(:disabled):hover { background: #4ade80; }
+
 /* Mesajele apar doar când încărcarea sau o acțiune cere atenție. */
 .sd-feedback { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--sd-line); border-radius: 8px; color: var(--sd-muted); }
 .sd-feedback[hidden], .sd-note-save[hidden] { display: none; }
@@ -316,4 +437,6 @@ textarea { resize: vertical; }
   .sd-dialog { width: calc(100% - 16px); max-width: 500px; max-height: calc(100% - 16px); padding: 12px; }
   .sd-form-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .sd-dialog-actions { flex-wrap: wrap; }
+  /* Camera urmează spațiul vizibil al telefonului, inclusiv bara dinamică a browserului. */
+  .sd-camera-dialog { width: 100%; height: 100%; height: 100dvh; margin: 0; border-radius: 0; }
 }

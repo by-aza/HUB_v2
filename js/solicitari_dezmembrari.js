@@ -40,8 +40,19 @@
   const photoSources = byId("photo-sources");
   const photoCamera = byId("photo-camera");
   const photoGallery = byId("photo-gallery");
+  const photoPreviews = byId("photo-previews");
   const manualPhotoShare = "Copiază mesajul și atașează fotografiile manual în WhatsApp.";
   let photoSession;
+  let drawingPhotoPreviews = false;
+  /* Camera live are propria selecție, transferată doar la confirmare. */
+  const openPhotoCamera = byId("open-photo-camera");
+  const cameraDialog = byId("photo-camera-dialog");
+  const cameraVideo = byId("photo-camera-video");
+  const cameraStatus = byId("photo-camera-status");
+  const cameraPreviews = byId("photo-camera-previews");
+  const shutter = byId("capture-photo");
+  const confirmCameraPhotos = byId("confirm-camera-photos");
+  let cameraSession;
   let selectedId;
   let authorized = false;
   let loaded = false;
@@ -298,6 +309,7 @@ ${escapeHtml(note)}</textarea>
     const item = request?.id === photoSession.requestId
       ? request.parts.find((piece) => piece.id === photoSession.partId) : null;
     if (!item || (mobile.matches && !mobileDetailOpen)) {
+      closeLiveCamera();
       photoDialog.close();
       return;
     }
@@ -312,11 +324,95 @@ ${escapeHtml(note)}</textarea>
     if (photoText.value !== text) photoText.value = text;
   }
 
-  /* Fișierele rămân în câmpurile native și se eliberează la închiderea dialogului. */
-  function updatePhotoCount() {
-    const count = photoCamera.files.length + photoGallery.files.length;
+  /* Selecția aparține dialogului, iar câmpurile native se pot refolosi pentru fiecare adăugare. */
+  function updatePhotoSelection() {
+    const count = photoSession.photos.length;
     byId("photo-count").textContent = count ? `Fotografii selectate: ${count}` : "Alege cel puțin o fotografie.";
-    photoShare.disabled = photoSources.hidden || !count || photoSession?.sharing;
+    photoPreviews.hidden = !count;
+    photoShare.disabled = photoSources.hidden || !count || photoSession.sharing;
+  }
+
+  /* Miniaturile folosesc centrul fotografiei și o suprafață de 112 px. */
+  function drawPhotoThumbnail(canvas, source, width, height) {
+    const crop = Math.min(width, height);
+    canvas.width = canvas.height = 112;
+    canvas.getContext("2d").drawImage(
+      source, (width - crop) / 2, (height - crop) / 2, crop, crop,
+      0, 0, canvas.width, canvas.height,
+    );
+    canvas.hidden = false;
+  }
+
+  /* Fișierele din galerie și din camera nativă se decodează pe rând. */
+  async function drawPhotoPreviews() {
+    if (drawingPhotoPreviews) return;
+    drawingPhotoPreviews = true;
+    try {
+      while (photoDialog.open) {
+        const photo = photoSession.photos.find((item) => item.pendingPreview);
+        if (!photo) break;
+        photo.pendingPreview = false;
+        let bitmap;
+        try {
+          bitmap = await createImageBitmap(photo.file);
+          if (!photoDialog.open || !photo.tile.isConnected) continue;
+          drawPhotoThumbnail(photo.canvas, bitmap, bitmap.width, bitmap.height);
+        } catch {
+          // Fișierul rămâne disponibil pentru partajare dacă browserul nu poate afișa miniatura.
+        } finally {
+          bitmap?.close();
+        }
+      }
+    } finally {
+      drawingPhotoPreviews = false;
+    }
+  }
+
+  /* Eliminarea eliberează imediat suprafața miniaturii. */
+  function discardPhoto(photo) {
+    photo.canvas.width = photo.canvas.height = 0;
+    photo.tile.remove();
+  }
+
+  function resetPhotoForm() {
+    if (photoSession) {
+      photoSession.photos.forEach(discardPhoto);
+      photoSession.photos.length = 0;
+    }
+    photoForm.reset();
+  }
+
+  function addPhotos(photos) {
+    const session = photoSession;
+    if (!photoDialog.open || !session || session.sharing || !photos.length) return;
+
+    for (const { file, canvas: thumbnail } of photos) {
+      const tile = document.createElement("li");
+      tile.className = "sd-photo-preview";
+      tile.title = file.name;
+      tile.innerHTML = `
+        <span aria-hidden="true">Foto</span>
+        <canvas width="0" height="0" aria-hidden="true" hidden></canvas>
+        <button class="sd-photo-remove" type="button"><span aria-hidden="true">×</span></button>`;
+      const remove = tile.querySelector("button");
+      remove.setAttribute("aria-label", `Elimină fotografia ${file.name}`);
+      const placeholder = tile.querySelector("canvas");
+      if (thumbnail) placeholder.replaceWith(thumbnail);
+      const photo = { file, tile, canvas: thumbnail ?? placeholder, pendingPreview: !thumbnail };
+      remove.addEventListener("click", () => {
+        if (session.sharing) return;
+        const index = session.photos.indexOf(photo);
+        session.photos.splice(index, 1);
+        discardPhoto(photo);
+        updatePhotoSelection();
+        const neighbor = session.photos[index] ?? session.photos[index - 1];
+        (neighbor?.tile.querySelector("button") ?? byId("pick-camera")).focus();
+      });
+      session.photos.push(photo);
+      photoPreviews.append(tile);
+    }
+    updatePhotoSelection();
+    void drawPhotoPreviews();
   }
 
   /* Un PNG de 1 px verifică suportul pentru fișiere înainte de deschiderea selectorului. */
@@ -332,32 +428,165 @@ ${escapeHtml(note)}</textarea>
   }
 
   function openPhotoDialog(request, partId) {
-    photoSession = { requestId: request.id, partId, sharing: false };
-    photoForm.reset();
+    resetPhotoForm();
+    photoSession = { requestId: request.id, partId, sharing: false, photos: [] };
     photoSources.hidden = !supportsPhotoShare();
     photoShare.hidden = photoSources.hidden;
+    openPhotoCamera.hidden = typeof navigator.mediaDevices?.getUserMedia !== "function";
     photoFeedback.textContent = photoSources.hidden
       ? `Browserul nu poate partaja fotografii. ${manualPhotoShare}`
       : "Alege WhatsApp din meniul de partajare al dispozitivului.";
-    updatePhotoCount();
+    updatePhotoSelection();
     photoDialog.showModal();
     syncPhotoDialog(request);
   }
 
   for (const [buttonId, input] of [["pick-camera", photoCamera], ["pick-gallery", photoGallery]]) {
     byId(buttonId).addEventListener("click", () => input.click());
-    input.addEventListener("change", updatePhotoCount);
+    input.addEventListener("change", () => {
+      const photos = Array.from(input.files, (file) => ({ file }));
+      input.value = "";
+      addPhotos(photos);
+    });
   }
   byId("close-photos").addEventListener("click", () => photoDialog.close());
   photoDialog.addEventListener("close", () => {
     if (photoDialog.open) return;
+    closeLiveCamera();
     const previous = photoSession;
+    resetPhotoForm();
     photoSession = undefined;
-    photoForm.reset();
     photoFeedback.textContent = "";
     if (previous && document.activeElement === document.body && selectedId === previous.requestId) {
       detail.querySelector(`[data-share-part="${previous.partId}"]`)?.focus({ preventScroll: true });
     }
+  });
+
+  /* Fluxul video se desprinde de previzualizare și toate track-urile sunt oprite. */
+  function stopCameraStream() {
+    const stream = cameraVideo.srcObject;
+    cameraVideo.srcObject = null;
+    stream?.getTracks().forEach((track) => track.stop());
+  }
+
+  function closeLiveCamera() {
+    const session = cameraSession;
+    if (!session) return;
+    cameraSession = undefined;
+    stopCameraStream();
+    session.canvas.width = session.canvas.height = 0;
+    session.photos.forEach(discardPhoto);
+    session.photos.length = 0;
+    if (cameraDialog.open) cameraDialog.close();
+  }
+
+  function updateCameraControls() {
+    const session = cameraSession;
+    const count = session.photos.length;
+    shutter.disabled = !session.ready || session.capturing;
+    confirmCameraPhotos.disabled = !count || session.capturing;
+    confirmCameraPhotos.textContent = `Adaugă pozele (${count})`;
+    cameraPreviews.hidden = !count;
+  }
+
+  /* Cerem doar video, cu obiectivul din spate și o rezoluție moderată când sunt disponibile. */
+  openPhotoCamera.addEventListener("click", async () => {
+    if (!photoDialog.open || photoSession?.sharing || cameraSession) return;
+    const session = { photos: [], canvas: document.createElement("canvas"), ready: false, capturing: false };
+    cameraSession = session;
+    cameraStatus.textContent = "Se pornește camera…";
+    updateCameraControls();
+    cameraDialog.showModal();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 }, frameRate: { ideal: 24, max: 30 } },
+      });
+      if (cameraSession !== session || !cameraDialog.open || !photoDialog.open || document.hidden) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (cameraSession === session) closeLiveCamera();
+        return;
+      }
+      cameraVideo.srcObject = stream;
+      stream.getVideoTracks().forEach((track) => track.addEventListener("ended", () => {
+        if (cameraSession !== session) return;
+        stopCameraStream();
+        session.ready = false;
+        cameraStatus.textContent = "Camera s-a oprit. Poți adăuga pozele făcute sau închide camera.";
+        updateCameraControls();
+      }, { once: true }));
+      await cameraVideo.play();
+      if (cameraSession !== session || cameraVideo.srcObject !== stream) return;
+      session.ready = true;
+      cameraStatus.textContent = "";
+      updateCameraControls();
+    } catch {
+      if (cameraSession !== session) return;
+      closeLiveCamera();
+      photoFeedback.textContent = "Nu s-a putut porni camera. Folosește „Camera telefonului” sau „Din galerie”.";
+    }
+  });
+
+  /* O singură captură JPEG este procesată la un moment dat, cu latura lungă de cel mult 1280 px. */
+  shutter.addEventListener("click", async () => {
+    const session = cameraSession;
+    const { videoWidth: width, videoHeight: height } = cameraVideo;
+    if (!session?.ready || session.capturing || !width || !height || cameraVideo.readyState < 2) return;
+    session.capturing = true;
+    updateCameraControls();
+    const canvas = session.canvas;
+    try {
+      const scale = Math.min(1, 1280 / Math.max(width, height));
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      canvas.getContext("2d", { alpha: false }).drawImage(cameraVideo, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+      if (cameraSession !== session || !cameraDialog.open) return;
+      if (!blob) throw new Error("Captură indisponibilă");
+
+      const number = session.photos.length + 1;
+      const tile = document.createElement("li");
+      const thumbnail = document.createElement("canvas");
+      thumbnail.setAttribute("aria-hidden", "true");
+      drawPhotoThumbnail(thumbnail, canvas, canvas.width, canvas.height);
+      tile.setAttribute("aria-label", `Fotografia ${number}`);
+      tile.append(thumbnail);
+      const file = new File([blob], `foto-${Date.now()}-${number}.jpg`, { type: blob.type });
+      session.photos.push({ file, canvas: thumbnail, tile });
+      cameraPreviews.append(tile);
+      cameraPreviews.hidden = false;
+      cameraPreviews.scrollLeft = cameraPreviews.scrollWidth;
+      if (session.ready) cameraStatus.textContent = "";
+    } catch {
+      if (cameraSession === session) cameraStatus.textContent = "Poza nu a putut fi capturată. Încearcă din nou.";
+    } finally {
+      canvas.width = canvas.height = 0;
+      session.capturing = false;
+      if (cameraSession === session) updateCameraControls();
+    }
+  });
+
+  /* Confirmarea mută fișierele și miniaturile fără să le decodeze din nou. */
+  confirmCameraPhotos.addEventListener("click", () => {
+    const session = cameraSession;
+    if (!session || session.capturing || !session.photos.length) return;
+    const photos = session.photos.splice(0);
+    closeLiveCamera();
+    cameraPreviews.replaceChildren();
+    addPhotos(photos);
+  });
+  byId("close-photo-camera").addEventListener("click", closeLiveCamera);
+  cameraDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeLiveCamera();
+  });
+  cameraDialog.addEventListener("close", () => {
+    if (!cameraDialog.open) closeLiveCamera();
+  });
+  window.addEventListener("popstate", closeLiveCamera);
+  window.addEventListener("pagehide", closeLiveCamera);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && cameraVideo.srcObject) closeLiveCamera();
   });
 
   /* Copierea păstrează o cale manuală când clipboardul automat este blocat. */
@@ -377,8 +606,8 @@ ${escapeHtml(note)}</textarea>
   /* Clickul pornește meniul nativ. Rezultatul partajării nu schimbă fluxul solicitării. */
   photoShare.addEventListener("click", async () => {
     const session = photoSession;
-    const files = [...photoCamera.files, ...photoGallery.files];
-    if (!session || session.sharing || !files.length) return;
+    if (!session || session.sharing || !session.photos.length) return;
+    const files = session.photos.map((photo) => photo.file);
     const data = { files, text: photoText.value };
     try {
       if (!navigator.canShare({ files }) || !navigator.canShare(data)) {
@@ -386,7 +615,7 @@ ${escapeHtml(note)}</textarea>
         return;
       }
       session.sharing = true;
-      updatePhotoCount();
+      updatePhotoSelection();
       photoFeedback.textContent = "";
       await navigator.share(data);
       if (photoDialog.open && photoSession === session) photoDialog.close();
@@ -396,7 +625,7 @@ ${escapeHtml(note)}</textarea>
       }
     } finally {
       session.sharing = false;
-      if (photoDialog.open && photoSession === session) updatePhotoCount();
+      if (photoDialog.open && photoSession === session) updatePhotoSelection();
     }
   });
 
