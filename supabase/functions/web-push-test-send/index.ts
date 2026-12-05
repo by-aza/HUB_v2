@@ -35,7 +35,7 @@ async function sendToDevice(
   if (!url) return "failed";
   try {
     const payload = await buildPushPayload(
-      { data: { sentAt }, options: { ttl: 300, urgency: "normal" } },
+      { data: { sentAt }, options: { ttl: 300, urgency: "high" } },
       { endpoint: url.href, expirationTime: null, keys: { p256dh: row.p256dh, auth: row.auth } },
       vapid,
     );

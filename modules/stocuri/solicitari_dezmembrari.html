@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14161c">
+  <title>Solicitări Dezmembrări — HUB Auto</title>
+  <link rel="icon" href="../../icons/192x192.png">
+  <!-- Revizia comună încarcă stilurile și scriptul actual al modulului. -->
+  <link rel="stylesheet" href="../../css/solicitari_dezmembrari.css?v=20261205-whatsapp">
+  <!-- Clientul și sesiunea comună HUB. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="../../js/config.js"></script>
+  <script defer src="../../js/solicitari_dezmembrari.js?v=20261205-whatsapp"></script>
+</head>
+<body>
+  <main class="sd-shell">
+    <!-- Antet HUB cu revenire la dashboard și acțiunea principală. -->
+    <header class="sd-header sd-panel">
+      <a class="sd-back" href="../../index.html?hub=1" aria-label="Înapoi"><span class="sd-back-arrow" aria-hidden="true">←</span> <span class="sd-back-label">Înapoi</span></a>
+      <h1>Solicitări Dezmembrări</h1>
+      <button class="sd-button sd-primary" id="new-request" type="button" aria-label="Solicitare nouă" disabled><span class="sd-new-icon" aria-hidden="true">+</span> <span class="sd-new-label">Solicitare nouă</span><span class="sd-new-short">Nouă</span></button>
+    </header>
+    <!-- Mesaje pentru citiri, acțiuni și reconectare, disponibile și în dosarul mobil. -->
+    <div class="sd-feedback" id="request-feedback" hidden>
+      <p id="request-message" role="status"></p>
+      <button class="sd-button" id="retry-requests" type="button" hidden>Reîncearcă</button>
+    </div>
+
+    <!-- Indicatorii filtrează registrul după starea solicitării. -->
+    <section class="sd-kpis" aria-label="Solicitări pe status" id="request-kpis">
+      <button class="sd-kpi sd-panel" type="button" data-filter="unclaimed" aria-pressed="false">Nepreluate <strong>0</strong></button>
+      <button class="sd-kpi sd-panel" type="button" data-filter="searching" aria-pressed="false">În căutare <strong>0</strong></button>
+      <button class="sd-kpi sd-panel" type="button" data-filter="checked" aria-pressed="false">Verificate <strong>0</strong></button>
+      <button class="sd-kpi sd-panel" type="button" data-filter="closed" aria-pressed="false">Finalizate <strong>0</strong></button>
+    </section>
+
+    <!-- Registru desktop și dosarul solicitării selectate. -->
+    <div class="sd-workspace">
+      <section class="sd-panel sd-register" aria-labelledby="register-title">
+        <header class="sd-section-head">
+          <h2 id="register-title">Registru solicitări</h2>
+          <span class="sd-muted" id="request-count" role="status"></span>
+        </header>
+        <div class="sd-toolbar">
+          <label class="sd-field">
+            <span>Caută</span>
+            <input id="request-search" type="search" placeholder="Vehicul, piesă, VIN sau coleg…">
+          </label>
+          <label class="sd-field">
+            <span>Status</span>
+            <select id="request-filter">
+              <option value="all">Toate statusurile</option>
+              <option value="unclaimed">Nepreluate</option>
+              <option value="searching">În căutare</option>
+              <option value="checked">Verificate</option>
+              <option value="closed">Finalizate</option>
+            </select>
+          </label>
+        </div>
+        <ul class="sd-request-list" id="request-list"><li class="sd-empty">Se încarcă solicitările…</li></ul>
+      </section>
+
+      <!-- Dosar local cu acțiunile de preluare, verificare și finalizare. -->
+      <section class="sd-panel sd-detail" id="request-detail" aria-label="Detaliile solicitării selectate">
+        <!-- Revenire la registru din dosarul mobil. -->
+        <button class="sd-button sd-mobile-back" id="back-to-requests" type="button"><span aria-hidden="true">←</span> Înapoi la solicitări</button>
+        <div id="request-detail-content"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Formular pentru solicitări cu mai multe piese pe rânduri separate. -->
+  <dialog class="sd-dialog sd-panel" id="request-dialog" aria-labelledby="dialog-title">
+    <form id="request-form">
+      <h2 id="dialog-title">Solicitare nouă</h2>
+      <div class="sd-form-grid">
+        <label class="sd-field sd-full"><span>Marcă și model</span><input name="vehicle" placeholder="Ex. Škoda Octavia III" maxlength="80" required autofocus></label>
+        <label class="sd-field"><span>VIN (opțional)</span><input name="vin" maxlength="17" autocapitalize="characters" spellcheck="false"></label>
+        <label class="sd-field"><span>An fabricație (opțional)</span><input name="year" type="number" min="1900" max="2099"></label>
+        <label class="sd-field sd-full"><span>Motorizare (opțional)</span><input name="engine" placeholder="Ex. 2.0 TDI, 150 CP" maxlength="60"></label>
+        <label class="sd-field sd-full"><span>Piese solicitate</span><textarea name="parts" rows="4" placeholder="O piesă pe fiecare rând" maxlength="1200" required></textarea></label>
+        <!-- Observațiile generale sunt comune tuturor pieselor din solicitare. -->
+        <label class="sd-field sd-full"><span>Observații generale (opțional)</span><textarea name="observations" rows="2" maxlength="1200"></textarea></label>
+      </div>
+      <p class="sd-form-message" id="request-form-message" role="status"></p>
+      <footer class="sd-dialog-actions">
+        <button class="sd-button" id="cancel-request" type="button">Anulează</button>
+        <button class="sd-button sd-primary" type="submit">Adaugă solicitarea</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Dialogul comun tuturor pieselor ține fotografiile doar cât este deschis. -->
+  <dialog class="sd-dialog sd-panel" id="photo-dialog" aria-labelledby="photo-title">
+    <h2 id="photo-title">Fotografii prin WhatsApp</h2>
+    <form id="photo-form">
+      <!-- Sursele foto apar după verificarea partajării de fișiere. -->
+      <div class="sd-photo-sources" id="photo-sources" hidden>
+        <button class="sd-button" id="pick-camera" type="button">Fă o fotografie</button>
+        <button class="sd-button" id="pick-gallery" type="button">Alege din galerie</button>
+        <input id="photo-camera" type="file" accept="image/*" capture="environment" hidden>
+        <input id="photo-gallery" type="file" accept="image/*" multiple hidden>
+        <p class="sd-muted" id="photo-count" role="status"></p>
+      </div>
+      <!-- Mesajul rămâne selectabil și când clipboardul automat este indisponibil. -->
+      <label class="sd-field">
+        <span>Mesaj pentru WhatsApp</span>
+        <textarea id="photo-text" rows="6" readonly></textarea>
+      </label>
+      <p class="sd-form-message" id="photo-feedback" role="status"></p>
+      <footer class="sd-dialog-actions sd-photo-actions">
+        <button class="sd-button" id="close-photos" type="button">Închide</button>
+        <button class="sd-button" id="copy-photo-text" type="button">Copiază mesajul</button>
+        <button class="sd-button sd-primary" id="share-photos" type="button" hidden disabled>Partajează</button>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -2180,6 +2180,7 @@
                                                 <!-- Permisiunile rapide pentru modulul Dezmembrări -->
                                                 <label class="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" id="perm_dezmembrari_capture" class="rounded border-slate-600 bg-slate-900"> Captură Dezmembrări</label>
                                                 <label class="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" id="perm_dezmembrari_manage" class="rounded border-slate-600 bg-slate-900"> Administrare Dezmembrări</label>
+                                                <label class="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" id="perm_dezmembrari_solicitari" class="rounded border-slate-600 bg-slate-900"> Solicitări Dezmembrări</label>
                                             </div>
                                         </div>
                                         <div class="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
@@ -3036,6 +3037,7 @@
             // Permisiunile Dezmembrări folosesc același obiect JSON din auth_profiles
             ['perm_dezmembrari_capture', 'dezmembrari_capture'],
             ['perm_dezmembrari_manage', 'dezmembrari_manage'],
+            ['perm_dezmembrari_solicitari', 'dezmembrari_solicitari'],
             ['perm_detailing', 'detailing'],
             ['perm_constatari', 'constatari'],
             ['perm_atelier_rapid', 'atelier_rapid'],
@@ -3067,6 +3069,7 @@
             generator: 'Generator',
             dezmembrari_capture: 'Captură Dezmembrări',
             dezmembrari_manage: 'Administrare Dezmembrări',
+            dezmembrari_solicitari: 'Solicitări Dezmembrări',
             detailing: 'Detailing',
             constatari: 'Constatări',
             atelier_rapid: 'Atelier Rapid',
@@ -4213,8 +4216,8 @@
             if (user.rol_id) document.getElementById('rol').value = user.rol_id;
             userPermissionFields.forEach(([id, key]) => {
                 const box = document.getElementById(id);
-                // EP acceptă numai JSON boolean true, la fel ca RLS-ul modulului.
-                if (box) box.checked = key === 'evidenta_piese'
+                // Evidență Piese și Solicitări Dezmembrări verifică accesul în UI prin JSON boolean true.
+                if (box) box.checked = key === 'evidenta_piese' || key === 'dezmembrari_solicitari'
                     ? selectedUserPermissions?.[key] === true : Boolean(selectedUserPermissions?.[key]);
             });
         }
