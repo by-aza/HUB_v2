@@ -7,6 +7,16 @@ type Delivery = {
   p256dh: string; auth: string; require_interaction: boolean;
 };
 
+/* Acceptăm numai evenimentele publicate pentru Solicitări Dezmembrări. */
+const requestEventKinds = new Set([
+  "request-created", "request-claimed", "part-observation-changed", "part-status-updated", "search-completed",
+  "request-unclaimed-reminder",
+]);
+
+type RequestEvent = {
+  kind: string; eventId: string; settingsRevision: string; sourceOrigin: string; reminderMinutes: number | null;
+};
+
 /* Secretul dedicat autentifică exclusiv apelul server-server. */
 function authorizedDispatch(actual: string, expected: string): boolean {
   if (expected.length < 32 || actual.length !== expected.length) return false;
@@ -16,14 +26,24 @@ function authorizedDispatch(actual: string, expected: string): boolean {
 }
 
 /* Conținutul notificării este generic, inclusiv pe ecranul blocat. */
-async function send(admin: SupabaseClient, row: Delivery, vapid: VapidKeys, eventId: string) {
+async function send(admin: SupabaseClient, row: Delivery, vapid: VapidKeys, event: RequestEvent) {
   const url = allowedEndpoint(row.endpoint);
   if (!url || !validBigintId(row.request_id)) return "failed";
   try {
     const payload = await buildPushPayload({
-      data: { kind: "request-created", eventId, requestId: row.request_id, persistent: row.require_interaction },
+      data: { kind: event.kind, eventId: event.eventId, requestId: row.request_id, persistent: row.require_interaction,
+        ...(event.reminderMinutes === null ? {} : { reminderMinutes: event.reminderMinutes }) },
       options: { ttl: 300, urgency: "normal" },
     }, { endpoint: url.href, expirationTime: null, keys: { p256dh: row.p256dh, auth: row.auth } }, vapid);
+    // O preluare sau o finalizare după revendicare anulează reminderul chiar înainte de expediere.
+    if (event.reminderMinutes !== null) {
+      const { data: sendable, error } = await admin.rpc("hub_push_reminder_sendable", {
+        p_event_id: event.eventId, p_settings_revision: event.settingsRevision, p_source_origin: event.sourceOrigin,
+        p_reminder_minutes: event.reminderMinutes,
+      });
+      if (error) return "failed";
+      if (sendable !== true) return "skipped";
+    }
     const response = await fetch(url, { ...payload, redirect: "error", signal: AbortSignal.timeout(6000) });
     await response.body?.cancel();
     if (response.status === 404 || response.status === 410) {
@@ -43,11 +63,15 @@ Deno.serve(async (request) => {
     return Response.json({ code: "UNAUTHENTICATED" }, { status: 401 });
   }
   const input = await request.json().catch(() => null);
+  const kind = input?.kind;
   const eventId = input?.eventId;
   const settingsRevision = input?.settingsRevision;
   const sourceOrigin = input?.sourceOrigin;
-  if (input?.kind !== "request-created" || !validBigintId(eventId) ||
-      !validBigintId(settingsRevision) || typeof sourceOrigin !== "string") {
+  const reminderMinutes = kind === "request-unclaimed-reminder" ? input?.reminderMinutes : null;
+  if (typeof kind !== "string" || !requestEventKinds.has(kind) || !validBigintId(eventId) ||
+      !validBigintId(settingsRevision) || typeof sourceOrigin !== "string" ||
+      (kind === "request-unclaimed-reminder" &&
+        (!Number.isInteger(reminderMinutes) || reminderMinutes < 1 || reminderMinutes > 2147483647))) {
     return Response.json({ code: "INVALID_EVENT" }, { status: 400 });
   }
 
@@ -68,19 +92,29 @@ Deno.serve(async (request) => {
 
   const admin = createClient(url, key, { auth: authOptions });
   const totals = { accepted: 0, expired: 0, failed: 0 };
+  const event: RequestEvent = { kind, eventId, settingsRevision, sourceOrigin, reminderMinutes };
   try {
     // Fiecare lot este autorizat din nou, inclusiv după orice schimbare de mod în timpul expedierii.
     while (true) {
-      const { data, error } = await admin.rpc("hub_push_claim_created", {
+      const claim = {
         p_event_id: eventId, p_settings_revision: settingsRevision, p_source_origin: sourceOrigin,
         p_environment: environment, p_origins: origins,
-      });
+      };
+      // Solicitarea nouă rămâne compatibilă cu RPC-ul instalat înaintea extinderii.
+      const { data, error } = await (kind === "request-created"
+        ? admin.rpc("hub_push_claim_created", claim)
+        : admin.rpc("hub_push_claim_event", {
+          ...claim, p_event_kind: kind,
+          ...(reminderMinutes === null ? {} : { p_reminder_minutes: reminderMinutes }),
+        }));
       if (error || !data) return Response.json({ code: "UNAVAILABLE", ...totals }, { status: 503 });
       const rows = data as Delivery[];
       if (!rows.length) break;
       const outcomes = await Promise.all(rows.map((row) =>
-        send(admin, row, { subject, publicKey, privateKey }, eventId)));
-      for (const outcome of outcomes) totals[outcome]++;
+        send(admin, row, { subject, publicKey, privateKey }, event)));
+      for (const outcome of outcomes) {
+        if (outcome !== "skipped") totals[outcome]++;
+      }
     }
     return Response.json(totals, { headers: { "Cache-Control": "no-store" } });
   } catch {

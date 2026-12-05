@@ -1705,6 +1705,40 @@
                                     <input id="admin-push-created" type="checkbox" class="rounded border-slate-600 bg-slate-900">
                                     Solicitare nouă
                                 </label>
+                                <!-- Comutatoare separate pentru preluare, modificarea pieselor și finalizarea căutării. -->
+                                <label class="flex items-center gap-2 text-sm text-slate-300">
+                                    <input id="admin-push-claimed" type="checkbox" class="rounded border-slate-600 bg-slate-900">
+                                    Solicitare preluată
+                                </label>
+                                <label class="flex items-center gap-2 text-sm text-slate-300">
+                                    <input id="admin-push-part-observation" type="checkbox" class="rounded border-slate-600 bg-slate-900">
+                                    Observație adăugată sau modificată
+                                </label>
+                                <label class="flex items-center gap-2 text-sm text-slate-300">
+                                    <input id="admin-push-part-status" type="checkbox" class="rounded border-slate-600 bg-slate-900">
+                                    Status piesă modificat
+                                </label>
+                                <label class="flex items-center gap-2 text-sm text-slate-300">
+                                    <input id="admin-push-search-completed" type="checkbox" class="rounded border-slate-600 bg-slate-900">
+                                    Căutare finalizată
+                                </label>
+                                <!-- Pragurile se măsoară de la crearea solicitării. -->
+                                <label class="flex items-center gap-2 text-sm text-slate-300">
+                                    <input id="admin-push-unclaimed-reminder" type="checkbox" class="rounded border-slate-600 bg-slate-900">
+                                    Remindere pentru solicitări nepreluate
+                                </label>
+                                <div class="grid gap-3 sm:grid-cols-2">
+                                    <label class="block text-sm text-slate-300">
+                                        <span class="mb-1 block">Primul prag (minute)</span>
+                                        <input id="admin-push-first-reminder" type="number" value="15" min="1" max="2147483647" step="1" required
+                                            class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100">
+                                    </label>
+                                    <label class="block text-sm text-slate-300">
+                                        <span class="mb-1 block">Al doilea prag (minute)</span>
+                                        <input id="admin-push-second-reminder" type="number" value="30" min="1" max="2147483647" step="1" required
+                                            class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100">
+                                    </label>
+                                </div>
                             </fieldset>
                         </fieldset>
                         <p id="admin-push-status" class="text-sm text-slate-300" role="status"></p>
@@ -3201,6 +3235,15 @@
             recipient: document.getElementById('admin-push-test-admin'),
             module: document.getElementById('admin-push-module'),
             created: document.getElementById('admin-push-created'),
+            firstReminder: document.getElementById('admin-push-first-reminder'),
+            secondReminder: document.getElementById('admin-push-second-reminder'),
+            eventSwitches: {
+                requestClaimed: document.getElementById('admin-push-claimed'),
+                partObservation: document.getElementById('admin-push-part-observation'),
+                partStatus: document.getElementById('admin-push-part-status'),
+                searchCompleted: document.getElementById('admin-push-search-completed'),
+                unclaimedReminder: document.getElementById('admin-push-unclaimed-reminder')
+            },
             save: document.getElementById('admin-push-save'),
             reload: document.getElementById('admin-push-reload'),
             status: document.getElementById('admin-push-status')
@@ -3215,6 +3258,8 @@
             pushAdmin.recipient.required = testMode;
             pushAdmin.reload.disabled = pushAdminBusy;
             pushAdmin.save.disabled = pushAdmin.fields.disabled || (testMode && !pushAdmin.recipient.value);
+            pushAdmin.secondReminder.setCustomValidity(pushAdmin.secondReminder.valueAsNumber <= pushAdmin.firstReminder.valueAsNumber
+                ? 'Al doilea prag trebuie să fie mai mare decât primul.' : '');
         }
 
         async function loadAdminPushSettings(changes) {
@@ -3223,12 +3268,17 @@
             setAdminPushControls();
             pushAdmin.status.textContent = changes ? 'Se salvează setările…' : 'Se încarcă setările…';
             try {
-                const { data, error } = await sb.rpc('hub_push_admin_settings', changes ?? {});
+                const { data, error } = await sb.rpc('hub_push_admin_event_settings', changes ?? {});
                 if (error) throw error;
                 pushAdminRevision = data.revision;
                 pushAdmin.mode.value = data.mode;
                 pushAdmin.module.checked = data.dezmembrariEnabled;
                 pushAdmin.created.checked = data.requestCreatedEnabled;
+                for (const [key, input] of Object.entries(pushAdmin.eventSwitches)) {
+                    input.checked = data[`${key}Enabled`] === true;
+                }
+                pushAdmin.firstReminder.value = data.firstReminderMinutes ?? 15;
+                pushAdmin.secondReminder.value = data.secondReminderMinutes ?? 30;
                 pushAdmin.recipient.replaceChildren(new Option('Alege administratorul', ''),
                     ...data.admins.map((admin) => new Option(admin.label, admin.id)));
                 pushAdmin.recipient.value = data.testAdminId ?? '';
@@ -3239,7 +3289,7 @@
                 pushAdmin.status.textContent = {
                     PT409: 'Setările s-au schimbat. Reîncarcă panoul pentru a vedea ultima versiune.',
                     '42501': 'Acces rezervat administratorilor HUB.',
-                    '22023': 'Verifică modul și contul de administrator ales.'
+                    '22023': 'Verifică modul, administratorul ales și pragurile de reminder.'
                 }[error.code] ?? 'Setările pentru notificări nu sunt disponibile momentan.';
             } finally {
                 pushAdminBusy = false;
@@ -3248,6 +3298,8 @@
         }
 
         pushAdmin.form.addEventListener('change', setAdminPushControls);
+        pushAdmin.firstReminder.addEventListener('input', setAdminPushControls);
+        pushAdmin.secondReminder.addEventListener('input', setAdminPushControls);
         pushAdmin.reload.addEventListener('click', () => void loadAdminPushSettings());
         pushAdmin.form.addEventListener('submit', (event) => {
             event.preventDefault();
@@ -3257,7 +3309,12 @@
                 p_dezmembrari_enabled: pushAdmin.module.checked,
                 p_request_created_enabled: pushAdmin.created.checked,
                 p_test_admin_id: pushAdmin.recipient.value || null,
-                p_revision: pushAdminRevision
+                p_revision: pushAdminRevision,
+                p_event_switches: {
+                    ...Object.fromEntries(Object.entries(pushAdmin.eventSwitches).map(([key, input]) => [key, input.checked])),
+                    firstReminderMinutes: pushAdmin.firstReminder.valueAsNumber,
+                    secondReminderMinutes: pushAdmin.secondReminder.valueAsNumber
+                }
             });
         });
 

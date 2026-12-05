@@ -1,6 +1,16 @@
 /* Workerul HUB procesează numai notificări. Ruta este construită local, dintr-un ID validat. */
 const requestsPath = "/modules/stocuri/solicitari_dezmembrari.html";
 
+/* Mesajele rămân generice pe ecranul blocat. */
+const eventMessages = new Map([
+  ["request-created", "Ai o solicitare nouă la Dezmembrări."],
+  ["request-claimed", "Solicitarea ta la Dezmembrări a fost preluată."],
+  ["part-observation-changed", "O observație a fost actualizată la o solicitare de care răspunzi."],
+  ["part-status-updated", "O piesă a fost actualizată la o solicitare de care răspunzi."],
+  ["search-completed", "Căutarea pentru solicitarea ta la Dezmembrări s-a încheiat."],
+  ["request-unclaimed-reminder", "O solicitare la Dezmembrări așteaptă să fie preluată."],
+]);
+
 function validId(value) {
   return typeof value === "string" && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
@@ -8,11 +18,16 @@ function validId(value) {
 self.addEventListener("push", (event) => {
   let payload;
   try { payload = event.data?.json(); } catch { return; }
-  if (payload?.kind !== "request-created" || !validId(payload.eventId) || !validId(payload.requestId)) return;
+  const body = eventMessages.get(payload?.kind);
+  if (!body || !validId(payload.eventId) || !validId(payload.requestId)) return;
+  // Fiecare prag are propria etichetă, inclusiv pentru aceeași solicitare.
+  const reminder = payload.kind === "request-unclaimed-reminder";
+  const minutes = payload.reminderMinutes;
+  if (reminder && (!Number.isInteger(minutes) || minutes < 1 || minutes > 2147483647)) return;
   event.waitUntil(self.registration.showNotification("HUB Auto", {
-    body: "Ai o solicitare nouă la Dezmembrări.",
+    body,
     icon: "/icons/192x192.png",
-    tag: `hub-request-created-${payload.eventId}`,
+    tag: `hub-${payload.kind}-${payload.eventId}${reminder ? `-${minutes}` : ""}`,
     requireInteraction: payload.persistent === true,
     data: { requestId: payload.requestId },
   }));

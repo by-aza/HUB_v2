@@ -982,6 +982,15 @@ ${escapeHtml(note)}</textarea>
     void openSelectedRequest(selectedId);
   });
 
+  /* Păstrăm focusul pe ciornă la apăsarea statusului aceleiași piese, pentru o salvare comună. */
+  detail.addEventListener("pointerdown", (event) => {
+    const toggle = event.target.closest("[data-part-status]:enabled");
+    const field = document.activeElement;
+    if (event.button !== 0 || !toggle || !field?.matches("textarea[data-note-id]:not([readonly])")) return;
+    const partId = toggle.closest("[data-part]").dataset.part;
+    if (field.dataset.noteId === partId && noteDrafts.has(partId)) event.preventDefault();
+  });
+
   /* Acțiunea foto este locală. Statusul și observațiile folosesc RPC-urile publicate. */
   detail.addEventListener("click", (event) => {
     const request = selectedRequest();
@@ -995,10 +1004,7 @@ ${escapeHtml(note)}</textarea>
     if (toggle && request.status === "searching") {
       const item = request.parts.find((piece) => piece.id === toggle.closest("[data-part]").dataset.part);
       if (!item) return;
-      const status = toggle.dataset.partStatus;
-      void write("update_part", request.id, {
-        p_piesa_id: item.id, p_status: item.status === status ? "unchecked" : status,
-      }, { key: `part:${item.id}`, control: toggle });
+      void savePartStatus(request, item, toggle);
       return;
     }
     const save = event.target.closest("[data-save-note]");
@@ -1040,6 +1046,21 @@ ${escapeHtml(note)}</textarea>
       key: `note:${partId}`,
       onSuccess() {
         if (noteDrafts.get(partId) === value) noteDrafts.delete(partId);
+      },
+    });
+  }
+
+  /* RPC-ul salvează statusul și observația nesalvată într-un singur rând de istoric. */
+  function savePartStatus(request, item, control) {
+    const noteKey = `note:${item.id}`;
+    const draft = pendingWrites.has(noteKey) ? undefined : noteDrafts.get(item.id);
+    const status = control.dataset.partStatus;
+    const params = { p_piesa_id: item.id, p_status: item.status === status ? "unchecked" : status };
+    if (draft !== undefined) params.p_observatii = draft;
+    return write("update_part", request.id, params, {
+      key: `part:${item.id}`, companionKey: draft === undefined ? undefined : noteKey, control,
+      onSuccess() {
+        if (draft !== undefined && noteDrafts.get(item.id) === draft) noteDrafts.delete(item.id);
       },
     });
   }
@@ -1188,10 +1209,11 @@ ${escapeHtml(note)}</textarea>
   }
 
   async function write(action, id, params, {
-    key = `${action}:${id ?? ""}`, onSuccess, control,
+    key = `${action}:${id ?? ""}`, companionKey, onSuccess, control,
   } = {}) {
-    if (!authorized || pendingWrites.has(key)) return;
+    if (!authorized || pendingWrites.has(key) || pendingWrites.has(companionKey)) return;
     pendingWrites.add(key);
+    if (companionKey) pendingWrites.add(companionKey);
     if (control) control.disabled = true;
     showMessage();
     let failure;
@@ -1205,6 +1227,7 @@ ${escapeHtml(note)}</textarea>
       failure = error;
     } finally {
       pendingWrites.delete(key);
+      if (companionKey) pendingWrites.delete(companionKey);
       if (control) control.disabled = false;
     }
     if (!authorized) return;
