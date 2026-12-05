@@ -52,6 +52,11 @@
   const cameraPreviews = byId("photo-camera-previews");
   const shutter = byId("capture-photo");
   const confirmCameraPhotos = byId("confirm-camera-photos");
+  const cameraDevice = byId("photo-camera-device");
+  const cameraZoom = byId("photo-camera-zoom");
+  const cameraZoomValue = byId("camera-zoom-value");
+  const cameraZoomLevel = byId("camera-zoom-level");
+  const cameraFocus = byId("photo-camera-focus");
   let cameraSession;
   let selectedId;
   let authorized = false;
@@ -467,12 +472,15 @@ ${escapeHtml(note)}</textarea>
     const stream = cameraVideo.srcObject;
     cameraVideo.srcObject = null;
     stream?.getTracks().forEach((track) => track.stop());
+    cameraVideo.removeAttribute("data-tap-focus");
+    cameraFocus.hidden = true;
   }
 
   function closeLiveCamera() {
     const session = cameraSession;
     if (!session) return;
     cameraSession = undefined;
+    clearTimeout(session.focusTimer);
     stopCameraStream();
     session.canvas.width = session.canvas.height = 0;
     session.photos.forEach(discardPhoto);
@@ -483,64 +491,260 @@ ${escapeHtml(note)}</textarea>
   function updateCameraControls() {
     const session = cameraSession;
     const count = session.photos.length;
-    shutter.disabled = !session.ready || session.capturing;
+    shutter.disabled = !session.ready || session.capturing || session.tuning;
+    cameraDevice.disabled = session.switching || session.capturing || session.tuning;
+    cameraZoomValue.disabled = shutter.disabled;
     confirmCameraPhotos.disabled = !count || session.capturing;
     confirmCameraPhotos.textContent = `Adaugă pozele (${count})`;
     cameraPreviews.hidden = !count;
   }
 
-  /* Cerem doar video, cu obiectivul din spate și o rezoluție moderată când sunt disponibile. */
-  openPhotoCamera.addEventListener("click", async () => {
-    if (!photoDialog.open || photoSession?.sharing || cameraSession) return;
-    const session = { photos: [], canvas: document.createElement("canvas"), ready: false, capturing: false };
-    cameraSession = session;
-    cameraStatus.textContent = "Se pornește camera…";
-    updateCameraControls();
-    cameraDialog.showModal();
+  /* Alegem automat numai un obiectiv standard-spate identificat explicit de browser. */
+  function isStandardRearCamera(device) {
+    const label = normalize(device.label);
+    return /\b(back|rear|environment|spate|arriere|trasera|ruck)\b/.test(label)
+      && !/(ultra[\s-]*wide|ultra[\s-]*grand|ultra[\s-]*larg|telephoto|teleobiectiv|macro|depth|monochrome|fisheye|\b(tele|dual|triple|virtual|logical)\b)/.test(label)
+      && /\b(wide|standard|main|principal[a]?|grand[\s-]+angle)\b/.test(label);
+  }
+
+  function showCameraDevices(session) {
+    cameraDevice.hidden = session.devices.length < 2;
+    cameraDevice.replaceChildren(...session.devices.map((device, index) =>
+      new Option(device.label || `Camera ${index + 1}`, device.deviceId)));
+    if (!session.devices.some((device) => device.deviceId === session.deviceId)) {
+      cameraDevice.prepend(new Option("Camera activă", ""));
+      cameraDevice.options[0].disabled = true;
+    }
+    cameraDevice.value = session.deviceId || "";
+  }
+
+  /* Preferăm video 4:3 și fluxul nativ, cu o singură cameră activă la schimbarea lentilei. */
+  async function connectCamera(session, deviceId, fallbackId) {
+    stopCameraStream();
+    const media = navigator.mediaDevices;
+    const requestZoom = Boolean(deviceId && session.allowZoom);
+    const video = {
+      width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 24, max: 30 },
+      ...(session.support.resizeMode ? { resizeMode: { ideal: "none" } } : {}),
+      ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: "environment" } }),
+    };
+    let stream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 }, frameRate: { ideal: 24, max: 30 } },
-      });
-      if (cameraSession !== session || !cameraDialog.open || !photoDialog.open || document.hidden) {
-        stream.getTracks().forEach((track) => track.stop());
-        if (cameraSession === session) closeLiveCamera();
-        return;
+      try {
+        stream = await media.getUserMedia({ audio: false, video: requestZoom ? { ...video, zoom: true } : video });
+      } catch (error) {
+        if (cameraSession !== session || !requestZoom || !["NotAllowedError", "OverconstrainedError"].includes(error.name)) throw error;
+        // Camera rămâne disponibilă dacă permisiunea suplimentară de zoom este refuzată.
+        session.allowZoom = false;
+        stream = await media.getUserMedia({ audio: false, video });
       }
-      cameraVideo.srcObject = stream;
-      stream.getVideoTracks().forEach((track) => track.addEventListener("ended", () => {
-        if (cameraSession !== session) return;
-        stopCameraStream();
-        session.ready = false;
-        cameraStatus.textContent = "Camera s-a oprit. Poți adăuga pozele făcute sau închide camera.";
-        updateCameraControls();
-      }, { once: true }));
-      await cameraVideo.play();
+    } catch (error) {
+      if (fallbackId === undefined || fallbackId === deviceId || cameraSession !== session) throw error;
+      return connectCamera(session, fallbackId);
+    }
+    if (cameraSession !== session || !cameraDialog.open || !photoDialog.open || document.hidden) {
+      stream.getTracks().forEach((track) => track.stop());
+      if (cameraSession === session) closeLiveCamera();
+      return;
+    }
+    cameraVideo.srcObject = stream;
+    const track = stream.getVideoTracks()[0];
+    track.addEventListener("ended", () => {
       if (cameraSession !== session || cameraVideo.srcObject !== stream) return;
-      session.ready = true;
-      cameraStatus.textContent = "";
+      stopCameraStream();
+      session.ready = false;
+      cameraZoom.hidden = true;
+      cameraStatus.textContent = "Camera s-a oprit. Poți schimba obiectivul sau închide camera.";
       updateCameraControls();
+    }, { once: true });
+    return track;
+  }
+
+  /* Păstrăm parametrii fluxului când aplicăm setările opționale de zoom și focalizare. */
+  function tuneCamera(track, ...settings) {
+    const { advanced, zoom, ...video } = track.getConstraints?.() ?? {};
+    return track.applyConstraints({ ...video, advanced: settings });
+  }
+
+  async function prepareCameraTrack(session, track) {
+    const capabilities = track.getCapabilities?.() ?? {};
+    const modes = capabilities.focusMode ?? [];
+    session.autoFocus = modes.includes("continuous") ? "continuous" : "";
+    session.tapMode = session.support.pointsOfInterest
+      ? session.autoFocus || (modes.includes("single-shot") ? "single-shot" : "") : "";
+
+    const zoom = capabilities.zoom;
+    const hasZoom = Number.isFinite(zoom?.min) && Number.isFinite(zoom?.max) && zoom.max >= zoom.min;
+    const settings = [];
+    if (session.autoFocus) settings.push({ focusMode: session.autoFocus });
+    if (hasZoom) settings.push({ zoom: Math.min(zoom.max, Math.max(zoom.min, 1)) });
+    if (settings.length) {
+      try { await tuneCamera(track, ...settings); } catch { /* Fluxul rămâne utilizabil cu setările camerei. */ }
+    }
+    if (cameraSession !== session || cameraVideo.srcObject?.getVideoTracks()[0] !== track) return;
+    const currentZoom = track.getSettings?.().zoom;
+    if (hasZoom && zoom.max > zoom.min && Number.isFinite(currentZoom)) {
+      cameraZoomValue.min = zoom.min;
+      cameraZoomValue.max = zoom.max;
+      cameraZoomValue.step = zoom.step > 0 ? zoom.step : "any";
+      cameraZoomValue.value = currentZoom;
+      cameraZoomLevel.textContent = `${Number(currentZoom.toFixed(2))}×`;
+      cameraZoom.hidden = false;
+    }
+    cameraVideo.toggleAttribute("data-tap-focus", Boolean(session.tapMode));
+  }
+
+  async function startCamera(session, deviceId) {
+    session.switching = true;
+    session.ready = false;
+    cameraZoom.hidden = true;
+    cameraStatus.textContent = deviceId ? "Se schimbă obiectivul…" : "Se pornește camera…";
+    updateCameraControls();
+    try {
+      let track = await connectCamera(session, deviceId, session.deviceId);
+      if (!track) return;
+      if (!deviceId) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          session.devices = devices.filter((device) => device.kind === "videoinput" && device.deviceId);
+        } catch { /* Lista de obiective este opțională. */ }
+        if (cameraSession !== session) return;
+        const activeSettings = track.getSettings?.() ?? {};
+        const activeId = activeSettings.deviceId;
+        const activeDevice = session.devices.find((device) => device.deviceId === activeId);
+        const standard = session.devices.find(isStandardRearCamera);
+        const preferredId = standard && !isStandardRearCamera(activeDevice ?? track) ? standard.deviceId : activeId;
+        // Cerem acces la zoom doar pentru un ID fix, ca să nu influențăm alegerea implicită a lentilei.
+        const needsZoomAccess = session.allowZoom && activeDevice && !Number.isFinite(activeSettings.zoom);
+        if (preferredId && (preferredId !== activeId || needsZoomAccess)) {
+          track = await connectCamera(session, preferredId, preferredId === activeId ? "" : activeId ?? "");
+          if (!track) return;
+        }
+      }
+      session.deviceId = track.getSettings?.().deviceId || deviceId || "";
+      await prepareCameraTrack(session, track);
+      if (cameraSession !== session || cameraVideo.srcObject?.getVideoTracks()[0] !== track) return;
+      await cameraVideo.play();
+      if (cameraSession !== session || cameraVideo.srcObject?.getVideoTracks()[0] !== track) return;
+      session.ready = true;
+      showCameraDevices(session);
+      cameraStatus.textContent = deviceId && session.deviceId !== deviceId ? "Obiectivul selectat nu este disponibil." : "";
     } catch {
       if (cameraSession !== session) return;
-      closeLiveCamera();
-      photoFeedback.textContent = "Nu s-a putut porni camera. Folosește „Camera telefonului” sau „Din galerie”.";
+      if (session.photos.length) {
+        stopCameraStream();
+        cameraStatus.textContent = "Camera nu este disponibilă. Poți adăuga pozele deja capturate.";
+      } else {
+        closeLiveCamera();
+        photoFeedback.textContent = "Nu s-a putut porni camera. Folosește „Camera telefonului” sau „Din galerie”.";
+      }
+    } finally {
+      if (cameraSession === session) {
+        session.switching = false;
+        updateCameraControls();
+      }
+    }
+  }
+
+  openPhotoCamera.addEventListener("click", () => {
+    if (!photoDialog.open || photoSession?.sharing || cameraSession) return;
+    const support = navigator.mediaDevices.getSupportedConstraints?.() ?? {};
+    const session = { photos: [], devices: [], canvas: document.createElement("canvas"), support, allowZoom: support.zoom };
+    cameraSession = session;
+    cameraDevice.hidden = true;
+    cameraDialog.showModal();
+    void startCamera(session);
+  });
+  cameraDevice.addEventListener("change", () => {
+    const session = cameraSession;
+    if (session && !session.switching && !session.capturing && !session.tuning) {
+      void startCamera(session, cameraDevice.value);
     }
   });
 
-  /* O singură captură JPEG este procesată la un moment dat, cu latura lungă de cel mult 1280 px. */
+  /* Aplicăm zoom hardware o singură dată după deplasarea cursorului. */
+  cameraZoomValue.addEventListener("change", async () => {
+    const session = cameraSession;
+    const track = cameraVideo.srcObject?.getVideoTracks()[0];
+    if (!track || !session?.ready || session.tuning || session.capturing) return;
+    session.tuning = true;
+    updateCameraControls();
+    const settings = [{ zoom: cameraZoomValue.valueAsNumber }];
+    if (session.autoFocus) settings.push({ focusMode: session.autoFocus });
+    try { await tuneCamera(track, ...settings); } catch { /* Afișăm zoomul raportat de cameră. */ }
+    if (cameraSession !== session) return;
+    const value = track.getSettings?.().zoom;
+    if (Number.isFinite(value)) {
+      cameraZoomValue.value = value;
+      cameraZoomLevel.textContent = `${Number(value.toFixed(2))}×`;
+    } else {
+      cameraZoom.hidden = true;
+    }
+    cameraFocus.hidden = true;
+    session.tuning = false;
+    updateCameraControls();
+  });
+
+  /* Coordonatele se raportează la imaginea afișată, fără benzile negre. */
+  cameraVideo.addEventListener("click", async (event) => {
+    const session = cameraSession;
+    const track = cameraVideo.srcObject?.getVideoTracks()[0];
+    const { videoWidth, videoHeight } = cameraVideo;
+    if (!track || !session?.ready || !session.tapMode || session.tuning || session.capturing || !videoWidth || !videoHeight) return;
+    const rect = cameraVideo.getBoundingClientRect();
+    const scale = Math.min(rect.width / videoWidth, rect.height / videoHeight);
+    const width = videoWidth * scale;
+    const height = videoHeight * scale;
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const point = { x: (x - (rect.width - width) / 2) / width, y: (y - (rect.height - height) / 2) / height };
+    if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return;
+
+    session.tuning = true;
+    updateCameraControls();
+    const settings = [{ focusMode: session.tapMode }, { pointsOfInterest: [point] }];
+    const zoom = track.getSettings?.().zoom;
+    if (Number.isFinite(zoom)) settings.unshift({ zoom });
+    try {
+      await tuneCamera(track, ...settings);
+      if (cameraSession !== session || !session.ready) return;
+      const applied = track.getSettings?.().pointsOfInterest?.[0];
+      if (!applied || Math.abs(applied.x - point.x) > .02 || Math.abs(applied.y - point.y) > .02) {
+        throw new Error("Focalizare punctuală indisponibilă");
+      }
+      cameraFocus.style.left = `${x}px`;
+      cameraFocus.style.top = `${y}px`;
+      cameraFocus.hidden = false;
+      clearTimeout(session.focusTimer);
+      session.focusTimer = setTimeout(() => { cameraFocus.hidden = true; }, 900);
+    } catch {
+      if (cameraSession === session) {
+        session.tapMode = "";
+        cameraVideo.removeAttribute("data-tap-focus");
+        cameraFocus.hidden = true;
+      }
+    } finally {
+      if (cameraSession === session) {
+        session.tuning = false;
+        updateCameraControls();
+      }
+    }
+  });
+
+  /* Salvăm întregul cadru JPEG, fără mărire și cu o singură codare la un moment dat. */
   shutter.addEventListener("click", async () => {
     const session = cameraSession;
     const { videoWidth: width, videoHeight: height } = cameraVideo;
-    if (!session?.ready || session.capturing || !width || !height || cameraVideo.readyState < 2) return;
+    if (!session?.ready || session.capturing || session.tuning || !width || !height || cameraVideo.readyState < 2) return;
     session.capturing = true;
     updateCameraControls();
     const canvas = session.canvas;
     try {
-      const scale = Math.min(1, 1280 / Math.max(width, height));
+      const scale = Math.min(1, 1920 / Math.max(width, height));
       canvas.width = Math.max(1, Math.round(width * scale));
       canvas.height = Math.max(1, Math.round(height * scale));
       canvas.getContext("2d", { alpha: false }).drawImage(cameraVideo, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
       if (cameraSession !== session || !cameraDialog.open) return;
       if (!blob) throw new Error("Captură indisponibilă");
 

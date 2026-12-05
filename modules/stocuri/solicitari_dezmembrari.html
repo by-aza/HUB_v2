@@ -7,11 +7,11 @@
   <title>Solicitări Dezmembrări — HUB Auto</title>
   <link rel="icon" href="../../icons/192x192.png">
   <!-- Revizia comună încarcă stilurile și scriptul actual al modulului. -->
-  <link rel="stylesheet" href="../../css/solicitari_dezmembrari.css?v=20261205-whatsapp-camera">
+  <link rel="stylesheet" href="../../css/solicitari_dezmembrari.css?v=20261205-camera-controls">
   <!-- Clientul și sesiunea comună HUB. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="../../js/config.js"></script>
-  <script defer src="../../js/solicitari_dezmembrari.js?v=20261205-whatsapp-camera"></script>
+  <script defer src="../../js/solicitari_dezmembrari.js?v=20261205-camera-controls"></script>
 </head>
 <body>
   <main class="sd-shell">
@@ -122,13 +122,24 @@
 
   <!-- Camera live nu închide dialogul de partajare și păstrează capturile până la confirmare. -->
   <dialog class="sd-camera-dialog" id="photo-camera-dialog" aria-labelledby="camera-title">
-    <video id="photo-camera-video" autoplay muted playsinline aria-hidden="true"></video>
     <header class="sd-camera-header">
       <h2 id="camera-title">Cameră</h2>
+      <select class="sd-camera-device" id="photo-camera-device" aria-label="Cameră sau obiectiv" hidden></select>
       <button class="sd-button" id="close-photo-camera" type="button" autofocus>Închide</button>
     </header>
-    <p class="sd-camera-status" id="photo-camera-status" role="status"></p>
+    <!-- Cadrul video are un spațiu separat, fără butoane așezate peste imagine. -->
+    <div class="sd-camera-view">
+      <video id="photo-camera-video" autoplay muted playsinline aria-hidden="true"></video>
+      <span class="sd-camera-focus" id="photo-camera-focus" aria-hidden="true" hidden></span>
+      <p class="sd-camera-status" id="photo-camera-status" role="status"></p>
+    </div>
     <footer class="sd-camera-controls">
+      <!-- Zoomul folosește intervalul expus de obiectivul activ. -->
+      <label class="sd-camera-zoom" id="photo-camera-zoom" hidden>
+        <span>Zoom</span>
+        <input id="camera-zoom-value" type="range">
+        <output id="camera-zoom-level" for="camera-zoom-value"></output>
+      </label>
       <!-- Banda de miniaturi se derulează fără să mute declanșatorul. -->
       <ul class="sd-camera-previews" id="photo-camera-previews" aria-label="Fotografii capturate" hidden></ul>
       <button class="sd-camera-shutter" id="capture-photo" type="button" aria-label="Fă o poză" disabled></button>

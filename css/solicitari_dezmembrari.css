@@ -259,7 +259,7 @@ textarea { resize: vertical; }
 .sd-photo-remove span { width: 24px; border-radius: 50%; background: var(--sd-control); font: 700 18px/24px system-ui, sans-serif; }
 .sd-photo-remove:hover span { background: var(--sd-raised); }
 
-/* Camera live ocupă tot dialogul, cu butoane așezate peste previzualizare. */
+/* Camera live umple dialogul, cu o zonă separată pentru cadrul complet. */
 .sd-camera-dialog {
   position: fixed;
   inset: 0;
@@ -276,26 +276,56 @@ textarea { resize: vertical; }
 }
 .sd-camera-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .sd-camera-dialog::backdrop { background: rgba(5, 8, 14, .82); }
-.sd-camera-dialog video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.sd-camera-header, .sd-camera-status, .sd-camera-controls { position: relative; }
+.sd-camera-view { position: relative; min-height: 0; }
+.sd-camera-view video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+.sd-camera-view video[data-tap-focus] { cursor: crosshair; }
 .sd-camera-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: max(10px, env(safe-area-inset-top)) 12px 10px;
   background: linear-gradient(rgba(0, 0, 0, .8), transparent);
 }
 .sd-camera-header h2 { font-size: 16px; }
 .sd-camera-header .sd-button { min-height: 48px; }
+/* Lista de obiective se restrânge lângă butonul de închidere. */
+.sd-camera-device {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--sd-line);
+  border-radius: 8px;
+  background: var(--sd-control);
+  color: var(--sd-text);
+}
 .sd-camera-status {
-  align-self: start;
-  justify-self: center;
-  margin: 0 12px;
+  position: absolute;
+  inset: 0 12px auto;
+  width: fit-content;
+  margin: 0 auto;
   padding: 8px 12px;
   border-radius: 8px;
   background: rgba(0, 0, 0, .78);
 }
-.sd-camera-status:empty { padding: 0; }
+.sd-camera-status:empty { display: none; }
+.sd-camera-focus {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #facc15;
+  border-radius: 8px;
+  pointer-events: none;
+}
 
 /* Miniaturile rulabile și controalele mari rămân la îndemână și în peisaj. */
 .sd-camera-controls {
@@ -306,6 +336,16 @@ textarea { resize: vertical; }
   padding: 10px 12px max(12px, env(safe-area-inset-bottom));
   background: linear-gradient(transparent, rgba(0, 0, 0, .85) 45%);
 }
+/* Cursorul de zoom are o zonă tactilă de 44 px și încape pe telefoane înguste. */
+.sd-camera-zoom {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 4ch;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 340px);
+}
+.sd-camera-zoom[hidden] { display: none; }
+.sd-camera-zoom input { width: 100%; min-width: 0; min-height: 44px; margin: 0; accent-color: #4ade80; }
 .sd-camera-previews {
   display: flex;
   gap: 6px;
@@ -337,6 +377,12 @@ textarea { resize: vertical; }
   font-size: 16px;
 }
 .sd-camera-confirm:not(:disabled):hover { background: #4ade80; }
+
+/* În peisaj, declanșatorul și confirmarea împart rândul pentru a lăsa loc cadrului. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .sd-camera-controls { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .sd-camera-zoom, .sd-camera-previews { grid-column: 1 / -1; }
+}
 
 /* Mesajele apar doar când încărcarea sau o acțiune cere atenție. */
 .sd-feedback { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--sd-line); border-radius: 8px; color: var(--sd-muted); }
