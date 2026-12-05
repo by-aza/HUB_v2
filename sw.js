@@ -11,26 +11,56 @@ const eventMessages = new Map([
   ["request-unclaimed-reminder", "O solicitare la Dezmembrări așteaptă să fie preluată."],
 ]);
 
+/* Workerul procesează doar notificări și poate fi activat cu filele HUB deschise. */
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
 function validId(value) {
   return typeof value === "string" && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
 
-self.addEventListener("push", (event) => {
+/* Preluăm mesajul, eticheta și destinația doar dintr-un eveniment validat. */
+function notificationOptions(data) {
   let payload;
-  try { payload = event.data?.json(); } catch { return; }
+  try { payload = data?.json(); } catch { return null; }
   const body = eventMessages.get(payload?.kind);
-  if (!body || !validId(payload.eventId) || !validId(payload.requestId)) return;
+  if (!body || !validId(payload.eventId) || !validId(payload.requestId)) return null;
   // Fiecare prag are propria etichetă, inclusiv pentru aceeași solicitare.
   const reminder = payload.kind === "request-unclaimed-reminder";
   const minutes = payload.reminderMinutes;
-  if (reminder && (!Number.isInteger(minutes) || minutes < 1 || minutes > 2147483647)) return;
-  event.waitUntil(self.registration.showNotification("HUB Auto", {
+  if (reminder && (!Number.isInteger(minutes) || minutes < 1 || minutes > 2147483647)) return null;
+  return {
     body,
-    icon: "/icons/192x192.png",
     tag: `hub-${payload.kind}-${payload.eventId}${reminder ? `-${minutes}` : ""}`,
     requireInteraction: payload.persistent === true,
     data: { requestId: payload.requestId },
-  }));
+  };
+}
+
+/* La eșec încercăm o singură dată fără pictogramă, cu aceeași etichetă. */
+async function displayPushNotification(data) {
+  const options = notificationOptions(data);
+  if (options) {
+    try {
+      await self.registration.showNotification("HUB Auto", { ...options, icon: "/icons/192x192.png" });
+      return;
+    } catch {
+      // Păstrăm destinația validată și permitem browserului să înlocuiască aceeași notificare.
+    }
+  }
+  try {
+    await self.registration.showNotification("HUB Auto", options ?? {
+      body: "Ai o actualizare în HUB Auto.",
+      tag: "hub-push-fallback",
+    });
+  } catch (error) {
+    console.warn("Notificarea HUB nu a putut fi afișată.", error?.name);
+  }
+}
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(displayPushNotification(event.data));
 });
 
 /* Verificăm ce dosar afișează fila, inclusiv când URL-ul nu reflectă selecția din registru. */
