@@ -1522,6 +1522,10 @@
             <button id="tab-alerte" onclick="schimbaTab('sectiune-alerte', 'tab-alerte')" class="sidebar-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium cursor-pointer">
                 <span>🔔</span> Alerte Email
             </button>
+            <!-- Setările globale Push sunt rezervate rolului Admin. -->
+            <button id="tab-push" type="button" onclick="schimbaTab('sectiune-push', 'tab-push')" class="sidebar-btn hidden w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium cursor-pointer">
+                <span aria-hidden="true">🔔</span> Notificări Push
+            </button>
             <button id="tab-devize" onclick="schimbaTab('sectiune-devize', 'tab-devize')" class="sidebar-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium cursor-pointer">
                 <span>🧾</span> Gestiune Devize
             </button>
@@ -1668,6 +1672,49 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Panoul controlează modul global și activarea pe modul și eveniment. -->
+            <section id="sectiune-push" class="admin-page hidden" aria-labelledby="admin-push-title">
+                <div class="glass-panel max-w-3xl mx-auto p-4 sm:p-6">
+                    <h2 id="admin-push-title" class="text-xl font-bold text-slate-100">Notificări Push</h2>
+                    <form id="admin-push-form" class="mt-4 space-y-4">
+                        <!-- Modul global și destinatarul explicit pentru TEST. -->
+                        <fieldset id="admin-push-fields" class="grid gap-4 sm:grid-cols-2" disabled>
+                            <label class="block text-sm text-slate-300">
+                                <span class="mb-1 block">Mod global</span>
+                                <select id="admin-push-mode" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100" required>
+                                    <option value="OFF">OFF · Oprite</option>
+                                    <option value="TEST">TEST · Administratorul ales</option>
+                                    <option value="LIVE">LIVE · Destinatarii eligibili</option>
+                                </select>
+                            </label>
+                            <label class="block min-w-0 text-sm text-slate-300">
+                                <span class="mb-1 block">Administrator pentru TEST</span>
+                                <select id="admin-push-test-admin" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100">
+                                    <option value="">Alege administratorul</option>
+                                </select>
+                            </label>
+                            <!-- Ambele bife sunt necesare pentru expedierea acestui eveniment. -->
+                            <fieldset class="space-y-3 rounded-xl border border-slate-700 p-3 sm:col-span-2">
+                                <legend class="px-1 text-sm font-semibold text-slate-100">Solicitări Dezmembrări</legend>
+                                <label class="flex items-center gap-2 text-sm text-slate-300">
+                                    <input id="admin-push-module" type="checkbox" class="rounded border-slate-600 bg-slate-900">
+                                    Activează modulul
+                                </label>
+                                <label class="flex items-center gap-2 text-sm text-slate-300">
+                                    <input id="admin-push-created" type="checkbox" class="rounded border-slate-600 bg-slate-900">
+                                    Solicitare nouă
+                                </label>
+                            </fieldset>
+                        </fieldset>
+                        <p id="admin-push-status" class="text-sm text-slate-300" role="status"></p>
+                        <div class="flex flex-wrap gap-2">
+                            <button id="admin-push-save" type="submit" class="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" disabled>Salvează setările</button>
+                            <button id="admin-push-reload" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-200 disabled:opacity-50">Reîncarcă</button>
+                        </div>
+                    </form>
+                </div>
+            </section>
 
             <!-- ===== GESTIUNE DEVIZE ===== -->
             <div id="sectiune-devize" class="admin-page hidden admin-fixed-section">
@@ -2997,6 +3044,7 @@
         const adminTabSectionMap = {
             'tab-megafon': 'sectiune-megafon',
             'tab-alerte': 'sectiune-alerte',
+            'tab-push': 'sectiune-push',
             'tab-devize': 'sectiune-devize',
             'tab-consumabile': 'sectiune-consumabile',
             'tab-echipe': 'sectiune-echipe',
@@ -3008,6 +3056,7 @@
         const adminSectionTitleMap = {
             'sectiune-megafon': 'Megafon (Anunțuri Interne)',
             'sectiune-alerte': 'Configurare Alerte & Flotă',
+            'sectiune-push': 'Notificări Push',
             'sectiune-devize': 'Gestiune Devize',
             'sectiune-consumabile': 'Consumabile',
             'sectiune-echipe': 'Echipe & Departamente',
@@ -3140,8 +3189,77 @@
         // TODO este exclusiv Admin, fără o bifă nouă în permisiunile utilizatorilor.
         function canAccessAdminTab(tabId, profile = currentAdminProfile) {
             if (tabId === 'tab-todo') return profile?.rol_id === 1;
+            if (tabId === 'tab-push') return isAdminUser(profile);
             return hasAdminTabPermission(adminTabPermissionMap[tabId], profile);
         }
+
+        /* Panoul salvează revizia citită, pentru a detecta modificările făcute din altă filă. */
+        const pushAdmin = {
+            form: document.getElementById('admin-push-form'),
+            fields: document.getElementById('admin-push-fields'),
+            mode: document.getElementById('admin-push-mode'),
+            recipient: document.getElementById('admin-push-test-admin'),
+            module: document.getElementById('admin-push-module'),
+            created: document.getElementById('admin-push-created'),
+            save: document.getElementById('admin-push-save'),
+            reload: document.getElementById('admin-push-reload'),
+            status: document.getElementById('admin-push-status')
+        };
+        let pushAdminRevision = null;
+        let pushAdminBusy = false;
+
+        function setAdminPushControls() {
+            const testMode = pushAdmin.mode.value === 'TEST';
+            pushAdmin.fields.disabled = pushAdminBusy || !pushAdminRevision;
+            pushAdmin.recipient.disabled = !testMode;
+            pushAdmin.recipient.required = testMode;
+            pushAdmin.reload.disabled = pushAdminBusy;
+            pushAdmin.save.disabled = pushAdmin.fields.disabled || (testMode && !pushAdmin.recipient.value);
+        }
+
+        async function loadAdminPushSettings(changes) {
+            if (!isAdminUser() || pushAdminBusy) return;
+            pushAdminBusy = true;
+            setAdminPushControls();
+            pushAdmin.status.textContent = changes ? 'Se salvează setările…' : 'Se încarcă setările…';
+            try {
+                const { data, error } = await sb.rpc('hub_push_admin_settings', changes ?? {});
+                if (error) throw error;
+                pushAdminRevision = data.revision;
+                pushAdmin.mode.value = data.mode;
+                pushAdmin.module.checked = data.dezmembrariEnabled;
+                pushAdmin.created.checked = data.requestCreatedEnabled;
+                pushAdmin.recipient.replaceChildren(new Option('Alege administratorul', ''),
+                    ...data.admins.map((admin) => new Option(admin.label, admin.id)));
+                pushAdmin.recipient.value = data.testAdminId ?? '';
+                if (pushAdmin.recipient.selectedIndex < 0) pushAdmin.recipient.value = '';
+                pushAdmin.status.textContent = changes ? 'Setările au fost salvate.' : '';
+            } catch (error) {
+                if (!changes || error.code === 'PT409' || error.code === '42501') pushAdminRevision = null;
+                pushAdmin.status.textContent = {
+                    PT409: 'Setările s-au schimbat. Reîncarcă panoul pentru a vedea ultima versiune.',
+                    '42501': 'Acces rezervat administratorilor HUB.',
+                    '22023': 'Verifică modul și contul de administrator ales.'
+                }[error.code] ?? 'Setările pentru notificări nu sunt disponibile momentan.';
+            } finally {
+                pushAdminBusy = false;
+                setAdminPushControls();
+            }
+        }
+
+        pushAdmin.form.addEventListener('change', setAdminPushControls);
+        pushAdmin.reload.addEventListener('click', () => void loadAdminPushSettings());
+        pushAdmin.form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            if (pushAdmin.save.disabled) return;
+            void loadAdminPushSettings({
+                p_mode: pushAdmin.mode.value,
+                p_dezmembrari_enabled: pushAdmin.module.checked,
+                p_request_created_enabled: pushAdmin.created.checked,
+                p_test_admin_id: pushAdmin.recipient.value || null,
+                p_revision: pushAdminRevision
+            });
+        });
 
         function getVisibleAdminTabIds(profile = currentAdminProfile) {
             return Object.keys(adminTabSectionMap).filter((tabId) => canAccessAdminTab(tabId, profile));
@@ -3248,8 +3366,9 @@
         // Schimbă secțiunea vizibilă din Admin
         async function schimbaTab(sectiuneId, butonId, options = {}) {
             try {
-                // Protejează și deschiderea directă a TODO cu alt ID de buton.
-                const accessTabId = sectiuneId === 'sectiune-todo' ? 'tab-todo' : butonId;
+                // Secțiunile rezervate rolului verifică accesul și când sunt deschise direct.
+                const accessTabId = sectiuneId === 'sectiune-push' ? 'tab-push'
+                    : sectiuneId === 'sectiune-todo' ? 'tab-todo' : butonId;
                 if (!canAccessAdminTab(accessTabId)) {
                     const firstTabId = await applyAdminTabPermissions();
                     const redirectedSectionId = firstTabId ? adminTabSectionMap[firstTabId] : null;
@@ -3288,6 +3407,9 @@
                     loadAlertePage();
                     incarcaFlotaAlerte();
                     incarcaEmailGeneral();
+                }
+                if (sectiuneId === 'sectiune-push') {
+                    void loadAdminPushSettings();
                 }
                 if (sectiuneId === 'sectiune-megafon') {
                     loadAnnouncementHistory();

@@ -31,6 +31,17 @@
   const backToRequests = byId("back-to-requests");
   const formMessage = byId("request-form-message");
   const newRequest = byId("new-request");
+  /* Linkul de notificare este rezolvat după autentificare și citirea sub RLS. */
+  let pendingRequestLink = new URLSearchParams(location.search).get("request");
+  let requestLinkUnavailable = false;
+  const pushBell = byId("push-preferences");
+  const pushDialog = byId("push-dialog");
+  const pushPersistent = byId("push-persistent");
+  const pushEnable = byId("push-enable");
+  const pushDisable = byId("push-disable");
+  const pushStatus = byId("push-status");
+  let pushManager;
+  let pushBusy = false;
   /* Dialogul foto este în afara dosarului reconstruit de Realtime. */
   const photoDialog = byId("photo-dialog");
   const photoForm = byId("photo-form");
@@ -85,6 +96,52 @@
   function selectedRequest() {
     return requests.find((request) => request.id === selectedId);
   }
+
+  /* Workerul poate focaliza numai o filă care afișează deja dosarul cerut. */
+  navigator.serviceWorker?.addEventListener("message", (event) => {
+    if (event.source?.scriptURL !== new URL("/sw.js", location.origin).href ||
+        event.data?.type !== "HUB_PUSH_CHECK_REQUEST") return;
+    event.ports[0]?.postMessage(Boolean(authorized && loaded && (!mobile.matches || mobileDetailOpen) &&
+      selectedRequest()?.id === event.data.requestId));
+  });
+
+  /* Operațiile de notificare nu blochează citirile, RPC-urile sau Realtime. */
+  async function changePush(action) {
+    const manager = pushManager;
+    if (!manager || pushBusy) return;
+    pushBusy = true;
+    pushEnable.disabled = pushDisable.disabled = pushPersistent.disabled = true;
+    pushStatus.textContent = "Se verifică preferințele…";
+    try {
+      const state = await manager[action](pushPersistent.checked);
+      if (pushManager !== manager) return;
+      pushBell.toggleAttribute("data-enabled", state.enabled === true);
+      pushPersistent.checked = state.persistent === true;
+      pushEnable.textContent = state.enabled ? "Salvează" : "Activează";
+      pushEnable.disabled = pushPersistent.disabled = state.permission === "denied";
+      pushDisable.hidden = !state.local;
+      pushDisable.disabled = false;
+      pushStatus.textContent = state.permission === "denied" ? "Notificările sunt blocate în setările browserului."
+        : state.enabled ? "Notificările sunt active pe acest dispozitiv."
+        : "Notificările sunt dezactivate pe acest dispozitiv.";
+    } catch (error) {
+      if (pushManager !== manager) return;
+      pushStatus.textContent = error.message;
+      pushEnable.disabled = pushPersistent.disabled = action === "status" || Notification.permission === "denied";
+      pushDisable.disabled = false;
+    } finally {
+      pushBusy = false;
+    }
+  }
+
+  pushBell.addEventListener("click", () => {
+    pushStatus.textContent = "Notificările nu sunt disponibile în acest browser.";
+    pushDialog.showModal();
+    void changePush("status");
+  });
+  byId("push-close").addEventListener("click", () => pushDialog.close());
+  pushEnable.addEventListener("click", () => void changePush("enable"));
+  pushDisable.addEventListener("click", () => void changePush("disable"));
 
   function timeMarkup(at) {
     const date = new Date(at);
@@ -1039,6 +1096,31 @@ ${escapeHtml(note)}</textarea>
     }
   }
 
+  /* Pe mobil, intrarea din notificare primește un pas de istoric către registru. */
+  function resolveRequestLink() {
+    const id = pendingRequestLink;
+    if (id === null) return;
+    pendingRequestLink = null;
+    if (!/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n ||
+        !requests.some((request) => request.id === id)) {
+      requestLinkUnavailable = true;
+      showMessage("Solicitarea din link nu este disponibilă.");
+      return;
+    }
+    selectedId = id;
+    if (mobile.matches) {
+      if (history.state?.sdRequest !== id) {
+        const target = new URL(location.href);
+        const registerUrl = new URL(target);
+        registerUrl.searchParams.delete("request");
+        history.replaceState({ ...history.state, sdRequest: null }, "", registerUrl);
+        history.pushState({ ...history.state, sdRequest: id }, "", target);
+      }
+      showMobileDetail();
+    }
+    return id;
+  }
+
   function refreshRequests() {
     if (!authorized) return Promise.resolve();
     refreshAgain = true;
@@ -1055,8 +1137,10 @@ ${escapeHtml(note)}</textarea>
           loaded = true;
           if (readFailed) showMessage();
           readFailed = false;
+          const linkedId = resolveRequestLink();
           renderList({ preserveSelection: true });
-          void loadTimeline(selectedId);
+          if (linkedId) void openSelectedRequest(linkedId);
+          else void loadTimeline(selectedId);
         } catch {
           readFailed = true;
           renderList({ preserveSelection: true });
@@ -1194,6 +1278,11 @@ ${escapeHtml(note)}</textarea>
     requests.length = 0;
     noteDrafts.clear();
     newRequest.disabled = true;
+    pushBell.disabled = true;
+    pushBell.removeAttribute("data-enabled");
+    pushManager?.disconnect();
+    pushManager = undefined;
+    if (pushDialog.open) pushDialog.close();
     if (channel) {
       void supabaseClient.removeChannel(channel);
       channel = null;
@@ -1227,14 +1316,19 @@ ${escapeHtml(note)}</textarea>
     }
     authorized = true;
     newRequest.disabled = false;
+    pushBell.disabled = false;
+    if (window.HubPush?.supported()) {
+      pushManager = window.HubPush.create(supabaseClient, user.id);
+      void changePush("status");
+    }
     supabaseClient.auth.onAuthStateChange((_event, session) => {
       if (session?.user?.id !== user.id) stopAccess("Sesiunea HUB s-a schimbat. Reîncarcă pagina.");
     });
     showMessage("Se încarcă solicitările…");
     await refreshRequests();
     if (!authorized) return;
-    if (loaded) showMessage();
-    if (history.state?.sdRequest) syncMobileView();
+    if (loaded && !requestLinkUnavailable) showMessage();
+    if (history.state?.sdRequest && !mobileDetailOpen) syncMobileView();
     subscribeToRequests();
   }
 

@@ -39,6 +39,12 @@ button { cursor: pointer; }
 }
 .sd-header h1 { font-size: 20px; font-weight: 800; }
 .sd-header .sd-button { justify-self: end; }
+/* Clopoțelul rămâne lângă acțiunea principală, cu țintă tactilă de 44 px. */
+.sd-header-actions { justify-self: end; display: flex; align-items: center; gap: 5px; }
+.sd-push-bell { min-width: 44px; min-height: 44px; padding: 0; }
+.sd-push-bell[data-enabled] { border-color: var(--sd-green); }
+.sd-push-option { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.sd-push-option input { accent-color: var(--sd-green); }
 .sd-back {
   justify-self: start;
   display: inline-flex;
