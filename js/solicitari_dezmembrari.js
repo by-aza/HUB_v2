@@ -57,6 +57,7 @@
   const cameraZoomValue = byId("camera-zoom-value");
   const cameraZoomLevel = byId("camera-zoom-level");
   const cameraFocus = byId("photo-camera-focus");
+  const cameraDeviceKey = "hub.solicitari_dezmembrari.cameraDeviceId";
   let cameraSession;
   let selectedId;
   let authorized = false;
@@ -518,6 +519,11 @@ ${escapeHtml(note)}</textarea>
     cameraDevice.value = session.deviceId || "";
   }
 
+  /* Preferința locală conține doar ID-ul camerei și rămâne opțională dacă stocarea este blocată. */
+  function savedCameraDevice() {
+    try { return localStorage.getItem(cameraDeviceKey) || ""; } catch { return ""; }
+  }
+
   /* Preferăm video 4:3 și fluxul nativ, cu o singură cameră activă la schimbarea lentilei. */
   async function connectCamera(session, deviceId, fallbackId) {
     stopCameraStream();
@@ -533,10 +539,11 @@ ${escapeHtml(note)}</textarea>
       try {
         stream = await media.getUserMedia({ audio: false, video: requestZoom ? { ...video, zoom: true } : video });
       } catch (error) {
-        if (cameraSession !== session || !requestZoom || !["NotAllowedError", "OverconstrainedError"].includes(error.name)) throw error;
+        if (cameraSession !== session || !requestZoom || error.constraint === "deviceId" ||
+            !["NotAllowedError", "OverconstrainedError"].includes(error.name)) throw error;
         // Camera rămâne disponibilă dacă permisiunea suplimentară de zoom este refuzată.
-        session.allowZoom = false;
         stream = await media.getUserMedia({ audio: false, video });
+        session.allowZoom = false;
       }
     } catch (error) {
       if (fallbackId === undefined || fallbackId === deviceId || cameraSession !== session) throw error;
@@ -557,7 +564,7 @@ ${escapeHtml(note)}</textarea>
       cameraStatus.textContent = "Camera s-a oprit. Poți schimba obiectivul sau închide camera.";
       updateCameraControls();
     }, { once: true });
-    return track;
+    return { track, deviceId };
   }
 
   /* Păstrăm parametrii fluxului când aplicăm setările opționale de zoom și focalizare. */
@@ -594,44 +601,54 @@ ${escapeHtml(note)}</textarea>
     cameraVideo.toggleAttribute("data-tap-focus", Boolean(session.tapMode));
   }
 
-  async function startCamera(session, deviceId) {
+  async function startCamera(session, deviceId, restoreSaved = !deviceId) {
+    const savedDeviceId = restoreSaved ? savedCameraDevice() : "";
     session.switching = true;
     session.ready = false;
     cameraZoom.hidden = true;
     cameraStatus.textContent = deviceId ? "Se schimbă obiectivul…" : "Se pornește camera…";
     updateCameraControls();
     try {
-      let track = await connectCamera(session, deviceId, session.deviceId);
-      if (!track) return;
+      let connection = await connectCamera(session, deviceId || savedDeviceId, session.deviceId);
+      if (!connection) return;
       if (!deviceId) {
         try {
           const devices = await navigator.mediaDevices.enumerateDevices();
           session.devices = devices.filter((device) => device.kind === "videoinput" && device.deviceId);
         } catch { /* Lista de obiective este opțională. */ }
         if (cameraSession !== session) return;
-        const activeSettings = track.getSettings?.() ?? {};
+      }
+      if (!deviceId && !savedDeviceId) {
+        const activeSettings = connection.track.getSettings?.() ?? {};
         const activeId = activeSettings.deviceId;
         const activeDevice = session.devices.find((device) => device.deviceId === activeId);
         const standard = session.devices.find(isStandardRearCamera);
-        const preferredId = standard && !isStandardRearCamera(activeDevice ?? track) ? standard.deviceId : activeId;
+        const preferredId = standard && !isStandardRearCamera(activeDevice ?? connection.track) ? standard.deviceId : activeId;
         // Cerem acces la zoom doar pentru un ID fix, ca să nu influențăm alegerea implicită a lentilei.
         const needsZoomAccess = session.allowZoom && activeDevice && !Number.isFinite(activeSettings.zoom);
         if (preferredId && (preferredId !== activeId || needsZoomAccess)) {
-          track = await connectCamera(session, preferredId, preferredId === activeId ? "" : activeId ?? "");
-          if (!track) return;
+          connection = await connectCamera(session, preferredId, preferredId === activeId ? "" : activeId ?? "");
+          if (!connection) return;
         }
       }
-      session.deviceId = track.getSettings?.().deviceId || deviceId || "";
+      const { track } = connection;
       await prepareCameraTrack(session, track);
       if (cameraSession !== session || cameraVideo.srcObject?.getVideoTracks()[0] !== track) return;
       await cameraVideo.play();
       if (cameraSession !== session || cameraVideo.srcObject?.getVideoTracks()[0] !== track) return;
+      session.deviceId = track.getSettings?.().deviceId || connection.deviceId || "";
       session.ready = true;
+      if (session.deviceId) {
+        try { localStorage.setItem(cameraDeviceKey, session.deviceId); } catch { /* Camera funcționează și fără preferința salvată. */ }
+      }
       showCameraDevices(session);
       cameraStatus.textContent = deviceId && session.deviceId !== deviceId ? "Obiectivul selectat nu este disponibil." : "";
     } catch {
       if (cameraSession !== session) return;
-      if (session.photos.length) {
+      if (savedDeviceId) {
+        // Dacă reconectarea eșuează, refacem fluxul automat, inclusiv preferința pentru obiectivul standard.
+        await startCamera(session, "", false);
+      } else if (session.photos.length) {
         stopCameraStream();
         cameraStatus.textContent = "Camera nu este disponibilă. Poți adăuga pozele deja capturate.";
       } else {
