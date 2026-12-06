@@ -93,7 +93,7 @@
         }
     }
 
-    /* delogare automată folosită doar după confirmarea unui rol non-Admin */
+    /* delogare automată locală după confirmarea unui rol non-Admin */
     async function logoutForInactivity() {
         if (isLoggingOut) return;
         window.dispatchEvent(new Event('hub:before-signout'));
@@ -103,7 +103,7 @@
         try {
             const client = activeClient || getClient();
             if (client?.auth) {
-                await client.auth.signOut();
+                await client.auth.signOut({ scope: 'local' });
             }
         } catch (error) {
             console.error('Eroare autodeconectare:', error);

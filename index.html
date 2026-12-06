@@ -236,9 +236,10 @@
         }
     });
     
+    /* Ieșirea închide sesiunea curentă pe acest dispozitiv. */
     async function IesiDinCont() {
         window.dispatchEvent(new Event('hub:before-signout'));
-        await supabaseClient.auth.signOut();
+        await supabaseClient.auth.signOut({ scope: 'local' });
         window.location.href = 'modules/admin/login.html';
     }
     
@@ -1101,7 +1102,8 @@
       /* valorile live folosite pentru afisarea sau ascunderea alertelor */
       const alertMetrics = {
         contracte: 0,
-        consumabile: 0,
+        solicitariNepreluate: null,
+        solicitariInCautare: null,
         dezmembrariDrafts: 0,
         generatorState: "off",
         generatorStart: null,
@@ -1210,15 +1212,18 @@
           });
         }
 
-        if (alertMetrics.consumabile > 0) {
+        /* Cardul Solicitări înlocuiește doar alerta de stoc din centru. */
+        if (hasPermission("dezmembrari_solicitari")) {
           next.push({
-            id: "consumabile",
-            count: String(alertMetrics.consumabile),
-            label: "Produse sub stoc",
-            detail: "Consumabile de comandat",
-            icon: "package-x",
-            level: "critical",
-            url: "modules/stocuri/consumabile.html",
+            id: "solicitari-dezmembrari",
+            label: "Solicitări Dezmembrări",
+            counters: [
+              { label: "Nepreluate", count: alertMetrics.solicitariNepreluate ?? "—" },
+              { label: "În căutare", count: alertMetrics.solicitariInCautare ?? "—" },
+            ],
+            icon: "clipboard-list",
+            level: alertMetrics.solicitariNepreluate > 0 ? "warning" : "neutral",
+            url: "modules/stocuri/solicitari_dezmembrari.html",
           });
         }
 
@@ -1256,6 +1261,7 @@
         }
       }
       const alertLevel = {
+        neutral: { glow: glowMap.primary, ring: "border-border hover:border-primary/40", chip: "bg-secondary text-muted-foreground", count: "text-foreground", anim: "" },
         critical: { glow: glowMap.critical, ring: "border-destructive/40 hover:border-destructive/70", chip: "bg-destructive/15 text-destructive", count: "text-destructive", anim: "animate-neon" },
         warning: { glow: glowMap.warning, ring: "border-warning/40 hover:border-warning/70", chip: "bg-warning/15 text-warning", count: "text-warning", anim: "animate-neon" },
         gen_on: { glow: glowMap.critical, ring: "border-destructive/40 border-l-4 border-l-destructive hover:border-destructive/70", chip: "bg-destructive/15 text-destructive", count: "text-destructive", anim: "animate-neon" },
@@ -1349,6 +1355,17 @@
 
       function alertHTML(a) {
         const s = alertLevel[a.level];
+        /* Cele două contoare rămân lizibile și în coloanele înguste. */
+        const content = a.counters
+          ? `<span class="block text-sm font-semibold leading-tight text-foreground">${a.label}</span>
+             <span class="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+               ${a.counters.map(({ label, count }) => `<span>${label}: <strong class="font-mono tabular-nums ${s.count}">${count}</strong></span>`).join("")}
+             </span>`
+          : `<span class="flex items-baseline gap-1.5">
+               <span class="font-mono text-lg font-bold tabular-nums ${s.count}">${a.count}</span>
+               <span class="truncate text-sm font-semibold text-foreground">${a.label}</span>
+             </span>
+             <span class="block truncate text-xs text-muted-foreground">${a.detail}</span>`;
         return `
           <a href="${a.url}" style="--glow-soft:${s.glow[0]};--glow-strong:${s.glow[1]}"
             class="mobile-compact-alert-card group flex w-full items-center gap-3 rounded-xl border bg-background/60 p-3 text-left transition-all hover:-translate-y-0.5 ${s.anim ? s.anim : ''} ${s.ring}">
@@ -1356,11 +1373,7 @@
               <i data-lucide="${a.icon}" class="size-5"></i>
             </span>
             <span class="min-w-0 flex-1">
-              <span class="flex items-baseline gap-1.5">
-                <span class="font-mono text-lg font-bold tabular-nums ${s.count}">${a.count}</span>
-                <span class="truncate text-sm font-semibold text-foreground">${a.label}</span>
-              </span>
-              <span class="block truncate text-xs text-muted-foreground">${a.detail}</span>
+              ${content}
             </span>
             <i data-lucide="arrow-right" class="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"></i>
           </a>`;
@@ -1697,17 +1710,16 @@
         }
       }
 
-      /* Stocul sub prag rămâne live numai în Centrul de Alerte. */
-      async function loadConsumabileBadge() {
-        try {
-          const { data, error } = await sb.from("stoc_view_curent").select("*");
-          if (error) throw error;
-
-          const probleme = (data || []).filter((item) => item.stoc_actual <= item.prag_minim);
-          alertMetrics.consumabile = probleme.length;
-        } catch (error) {
-          console.warn("loadConsumabileBadge failed:", error);
-        }
+      /* Contoare exacte sub RLS, fără a încărca solicitările sau piesele. */
+      async function loadSolicitariDezmembrariBadge() {
+        alertMetrics.solicitariNepreluate = null;
+        alertMetrics.solicitariInCautare = null;
+        if (!hasPermission("dezmembrari_solicitari")) return;
+        const countStatus = (status) => sb.from("dezmembrari_solicitari")
+          .select("id", { count: "exact", head: true }).eq("status", status);
+        const [unclaimed, searching] = await Promise.all([countStatus("unclaimed"), countStatus("searching")]);
+        alertMetrics.solicitariNepreluate = unclaimed.error ? null : unclaimed.count;
+        alertMetrics.solicitariInCautare = searching.error ? null : searching.count;
       }
 
       /* Numărul contractelor incomplete alimentează alerta de sus. */
@@ -1801,7 +1813,7 @@
         await Promise.all([
           loadAdminAnnouncement().catch(e => console.warn("loadAdminAnnouncement failed:", e)),
           loadGeneratorBadge().catch(e => console.warn("loadGeneratorBadge failed:", e)),
-          loadConsumabileBadge().catch(e => console.warn("loadConsumabileBadge failed:", e)),
+          loadSolicitariDezmembrariBadge().catch(e => console.warn("loadSolicitariDezmembrariBadge failed:", e)),
           loadContracteBadge().catch(e => console.warn("loadContracteBadge failed:", e)),
           loadDezmembrariBadge().catch(e => console.warn("loadDezmembrariBadge failed:", e)),
           loadDetailingBadge().catch(e => console.warn("loadDetailingBadge failed:", e)),
@@ -2065,7 +2077,7 @@
         .on("postgres_changes", { event: "*", schema: "public", table: "contracte" }, refreshDashboard)
         .on("postgres_changes", { event: "*", schema: "public", table: "dezmembrari_items" }, refreshDashboard)
         .on("postgres_changes", { event: "*", schema: "public", table: "detailing" }, refreshDashboard)
-        .on("postgres_changes", { event: "*", schema: "public", table: "stoc_view_curent" }, refreshDashboard)
+        .on("postgres_changes", { event: "*", schema: "public", table: "dezmembrari_solicitari" }, refreshDashboard)
         .on("postgres_changes", { event: "*", schema: "public", table: "constatari" }, refreshDashboard)
         .subscribe();
 

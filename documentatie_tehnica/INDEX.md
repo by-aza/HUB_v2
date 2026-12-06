@@ -34,6 +34,11 @@ backendul este instalat și verificat read-only. Frontendul nu este publicat.
 [stadiu](evidenta_piese/PLAN_EVIDENTA_PIESE.md),
 [verificare finală DB/API și limite](03_SUPABASE.md#ep-productie-verificat-20261105).
 
+**Solicitări Dezmembrări, HUB Web Push și autentificare — 06.12.2026.**
+Referințele descriu implementarea din `feature-responsive`. Rezultatele
+raportate și verificările rămase sunt în
+[TODO](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare).
+
 ## Interpretarea statutului
 
 | Statut | Sens |
@@ -65,6 +70,9 @@ Numerele din tabel sunt linkuri către fișierele complete din inventarul de mai
 | Autentificare, roluri sau RLS | [22](22_STADIU_RLS_SI_DIRECTIE_SIMPLITATE.md), [04](04_ROLURI_SI_ACCES.md), [09](09_MATRICE_ACCES.md), [12](12_TESTE_ACCES.md); [10](10_PLAN_RLS.md)/[11](11_PLAN_ROLLBACK.md) pentru pachete | Aprobare explicită; nu reactiva planurile AUTH suspendate sau seriile vechi |
 | Deviz Final sau Avansuri | [17](17_MODIFICARI_AVANSURI_2026-10-14_15.md), [05](05_FLUXURI_PRINCIPALE.md), [03](03_SUPABASE.md); [20 ciorne](20_DEVIZ_FINAL_CIORNE_LOCALE_2026-10-17.md) dacă e relevant | RPC, import, totaluri și print; ciornele locale sunt distincte de datele salvate |
 | Clienți & Notificări | [24](24_CLIENTI_NOTIFICARI.md), [02](02_MODULE.md), [03](03_SUPABASE.md) | Canonic C&N: flux clienți/vehicule, avansuri, termene, istoric service, șabloane și limite live |
+| Solicitări Dezmembrări | [Modul](02_MODULE.md#73-solicitări-dezmembrări), [flux și WhatsApp](05_FLUXURI_PRINCIPALE.md#solicitări-dezmembrări), [acces](04_ROLURI_SI_ACCES.md#acces-la-solicitări-dezmembrări), [date și Realtime](03_SUPABASE.md#solicitări-dezmembrări) | Registrul are propria pagină și propriile RPC-uri. |
+| HUB Web Push | [Integrare](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push), [date și RPC](03_SUPABASE.md#date-și-rpc-pentru-hub-web-push), [TODO](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare) | Abonamente, worker, evenimente, remindere și izolare Preview/Production. |
+| Logout local și login | [Autentificare](04_ROLURI_SI_ACCES.md#autentificare-și-logout-local), [TODO](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare) | Domeniul sesiunii, atributele autocomplete și probele rămase. |
 | Manager Dashboard | [18 redesign](18_MANAGER_DASHBOARD_REDESIGN.md), [19](19_MANAGER_V2_FISIERE_DEPLOY.md), [09](09_MATRICE_ACCES.md); [15](15_OPTIMIZARI_IMPLEMENTATE.md) pentru performanță | Sursele active din modules/manager/ și integrarea HUB; nu prototipul obsolete |
 | Evidență Facturi & Piese | [Plan/stadiu candidat](evidenta_piese/PLAN_EVIDENTA_PIESE.md), [handoff](../HANDOFF_CODEX.md), [02](02_MODULE.md), [03](03_SUPABASE.md) | Transfer local efectuat; backend EP instalat/verificat read-only, acceptanță browser restantă |
 | Deploy sau transfer în producție | [23](23_INVENTAR_TRANSFER_PRODUCTIE.md), [19](19_MANAGER_V2_FISIERE_DEPLOY.md), documentul funcției | 23 este comparație istorică LAB; generează un inventar nou și compară ținta înainte de transfer; aprobare explicită obligatorie |
@@ -87,7 +95,7 @@ Numerele din tabel sunt linkuri către fișierele complete din inventarul de mai
 | Cale exactă | Statut | Conținut și limite |
 |---|---|---|
 | [documentatie_tehnica/01_ARHITECTURA.md](01_ARHITECTURA.md) | REFERENCE | Arhitectură statică locală reconciliată; arborele LAB și stările DB din corp sunt istorice, fără inventar live nou. |
-| [documentatie_tehnica/02_MODULE.md](02_MODULE.md) | NEEDS_REVIEW | Inventar static reconciliat: Manager/căutare/ciorne, acces frontend Admin și frontendul EP transferat/backendul instalat. Browserul rămâne neverificat; probele DB EP sunt în 03. |
+| [documentatie_tehnica/02_MODULE.md](02_MODULE.md) | NEEDS_REVIEW | Inventar de module, inclusiv Solicitări Dezmembrări și punctele sale de intrare. Probe DB EP în 03, validări Solicitări în 08. |
 | [documentatie_tehnica/24_CLIENTI_NOTIFICARI.md](24_CLIENTI_NOTIFICARI.md) | CURRENT | Referință tehnică și canonică pentru modulul Clienți & Notificări: arhitectură, fluxuri, tabele Supabase, avansuri, termene, limite și diferențiere stare live vs. demo. |
 
 ### UI și sistem vizual
@@ -101,8 +109,8 @@ Numerele din tabel sunt linkuri către fișierele complete din inventarul de mai
 | Cale exactă | Statut | Conținut și limite |
 |---|---|---|
 | [documentatie_tehnica/22_STADIU_RLS_SI_DIRECTIE_SIMPLITATE.md](22_STADIU_RLS_SI_DIRECTIE_SIMPLITATE.md) | NEEDS_REVIEW | Actualizare RLS EP verificată read-only la 05.11; catalogul general la 03.11 din auditul furnizat; comparația LAB din 21.10 este istorică. Autorizarea efectivă și frontendul publicat rămân NEEDS_REVIEW. |
-| [documentatie_tehnica/03_SUPABASE.md](03_SUPABASE.md) | NEEDS_REVIEW | EP instalat/verificat live read-only la 05.11: RPC, RLS/ACL, Data API și DF; acceptanța browser/scrieri rămâne NEEDS_REVIEW. Auditul general 03.11 și detaliile LAB 21.10 rămân datate. |
-| [documentatie_tehnica/04_ROLURI_SI_ACCES.md](04_ROLURI_SI_ACCES.md) | NEEDS_REVIEW | Roluri, bife, login, rutare și diferențe UI–DB; amestecă stadiul 21.10 cu arhivă. Accesul efectiv actual nu a fost retestat aici. |
+| [documentatie_tehnica/03_SUPABASE.md](03_SUPABASE.md) | NEEDS_REVIEW | Contractele versionate pentru Solicitări Dezmembrări și Push, verificările live datate pentru EP și catalogul istoric. |
+| [documentatie_tehnica/04_ROLURI_SI_ACCES.md](04_ROLURI_SI_ACCES.md) | NEEDS_REVIEW | Roluri, bife, acces la Solicitări Dezmembrări, login și logout local. Validările noi sunt consemnate în 08. |
 | [documentatie_tehnica/09_MATRICE_ACCES.md](09_MATRICE_ACCES.md) | NEEDS_REVIEW | Matrice S/I/U/D extrasă din politici la 21.10, citiri contextuale și limite; vechile propuneri sunt arhivate. Necesită catalog actual înainte de schimbări. |
 | [documentatie_tehnica/10_PLAN_RLS.md](10_PLAN_RLS.md) | HISTORICAL | Registru istoric RLS; cele zece directoare de pachete SQL/rollback lipsesc din acest checkout. Căile se păstrează ca referințe indisponibile, fără reexecuție. |
 | [documentatie_tehnica/20_RLS_SERIA_1_TABELE_SIMPLE.md](20_RLS_SERIA_1_TABELE_SIMPLE.md) | HISTORICAL | Stadiul Contracte/TODO la 21.10 și arhiva propunerii comune Seria 1; vechea etichetă NEAPLICAT nu descrie acel stadiu. |
@@ -112,8 +120,8 @@ Numerele din tabel sunt linkuri către fișierele complete din inventarul de mai
 
 | Cale exactă | Statut | Conținut și limite |
 |---|---|---|
-| [documentatie_tehnica/05_FLUXURI_PRINCIPALE.md](05_FLUXURI_PRINCIPALE.md) | REFERENCE | Fluxuri clienți, constatări, devize, avansuri, stoc, fotografii și Manager; separă salvarea RPC, ciorna și printul; include actualizări și arhivă datate. |
-| [documentatie_tehnica/06_DEPENDENTE_SI_INTEGRARI.md](06_DEPENDENTE_SI_INTEGRARI.md) | REFERENCE | Graful de date și consumatori; CDN, Supabase, R2/Drive/OCR, Apps Script și Google Sheets. Disponibilitatea serviciilor nu este confirmată prin acest index. |
+| [documentatie_tehnica/05_FLUXURI_PRINCIPALE.md](05_FLUXURI_PRINCIPALE.md) | REFERENCE | Fluxul Solicitări Dezmembrări și fotografiile prin WhatsApp, plus fluxurile datate pentru service, birou, stoc și Manager. |
+| [documentatie_tehnica/06_DEPENDENTE_SI_INTEGRARI.md](06_DEPENDENTE_SI_INTEGRARI.md) | REFERENCE | Integrarea HUB Web Push și graful de dependențe Supabase, R2/Drive/OCR, Apps Script și Google Sheets. |
 
 ### Riscuri, teste de acces și rollback
 
@@ -161,7 +169,7 @@ Numerele din tabel sunt linkuri către fișierele complete din inventarul de mai
 
 | Cale exactă | Statut | Conținut și limite |
 |---|---|---|
-| [documentatie_tehnica/08_RECOMANDARI.md](08_RECOMANDARI.md) | PLAN | Recomandări cu restanțe punctuale și propuneri istorice inclusiv React; secțiunea 21.10 păstrează direcția de simplitate, fără aprobare implicită de extindere. |
+| [documentatie_tehnica/08_RECOMANDARI.md](08_RECOMANDARI.md) | REFERENCE / PLAN | Rezultate raportate și TODO pentru Solicitări Dezmembrări, Push și autentificare, urmate de recomandările istorice. |
 | [documentatie_tehnica/16_CURATENIE_PROIECT.md](16_CURATENIE_PROIECT.md) | HISTORICAL | Audit read-only din 13.10: copii, placeholder-e și candidați de arhivare. Lista este veche și nu dovedește că țintele sunt nefolosite acum. |
 | [documentatie_tehnica/18_MANAGER_DASHBOARD_V2_PROTOTIP.md](18_MANAGER_DASHBOARD_V2_PROTOTIP.md) | HISTORICAL | Arhiva prototipului Manager declarat OBSOLETE; descrie rute eliminate și probe ale acelei etape, nu implementarea activă. |
 | [documentatie_tehnica/evidenta_piese/PLAN_EVIDENTA_PIESE.md](evidenta_piese/PLAN_EVIDENTA_PIESE.md) | REFERENCE / NEEDS_REVIEW | Frontend EP transferat local, backend instalat/verificat read-only la 05.11; teste locale și acceptanță browser restantă. Corpul anterior păstrează istoricul DEMO/LAB. |

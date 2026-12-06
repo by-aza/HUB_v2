@@ -1,5 +1,69 @@
 # Integrarea Supabase
 
+## Solicitări Dezmembrări
+
+[Migrarea registrului](../supabase/migrations/20261204213328_dezmembrari_solicitari.sql)
+definește următoarele obiecte în `public`.
+
+| Tabel | Date și relații |
+|---|---|
+| `dezmembrari_solicitari` | Datele vehiculului, observații, status, autor, responsabil, primul coleg care a văzut solicitarea și marcajele temporale ale etapelor. Actorii au FK către `auth_profiles`. |
+| `dezmembrari_solicitari_piese` | FK `solicitare_id`, denumire, poziție unică în solicitare, status, observații și autorul/data ultimei actualizări. |
+| `dezmembrari_solicitari_istoric` | FK către solicitare și actor, acțiune, dată și detalii JSON. Pentru `part_updated`, FK-ul compus validează că piesa aparține solicitării. |
+
+RLS este activat în migrare pe toate cele trei tabele. Clienții autentificați
+au doar `SELECT` direct, filtrat prin
+`private.has_hub_permission('dezmembrari_solicitari')`.
+RPC-urile publice `SECURITY INVOKER` sunt acordate rolului `authenticated`
+și apelează `private.dezmembrari_solicitari_write` (`SECURITY DEFINER`),
+care verifică `auth.uid()` și permisiunea. Scrierea și istoricul sunt atomice.
+La actualizare, blocarea rândului solicitării serializează operațiile concurente.
+Actorul și timpul sunt stabilite pe server.
+
+| RPC | Operație |
+|---|---|
+| `dezmembrari_solicitari_create` | Inserează dosarul și piesele ordonate și consemnează `created`. |
+| `dezmembrari_solicitari_open` | Consemnează `first_viewed` o singură dată pe dosar. |
+| `dezmembrari_solicitari_claim` | Alocă un singur responsabil și consemnează `claimed`. |
+| `dezmembrari_solicitari_update_part` | Actualizează statusul și/sau observația unei piese din dosar și consemnează modificarea în `part_updated`. |
+| `dezmembrari_solicitari_check` | Încheie căutarea și consemnează `checked`. |
+| `dezmembrari_solicitari_close` | Finalizează dosarul verificat și consemnează `closed`. |
+
+Migrarea adaugă cele trei tabele în publicația `supabase_realtime`.
+Pagina ascultă `postgres_changes` pentru toate trei și recitește lista și
+cronologia selectată sub RLS. La reconectare recitește din nou, iar la eroare
+oferă și reîncărcare manuală. Dashboardul urmărește tabela de solicitări și
+recitește contoarele de stare. Vezi [stadiul validării](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare).
+
+## Date și RPC pentru HUB Web Push
+
+Contractul rezultă din [migrarea inițială](../supabase/migrations/20261205085448_hub_web_push.sql)
+și [extinderea pentru evenimente și remindere](../supabase/migrations/20261205102632_hub_web_push_request_events.sql).
+
+| Obiect | Rol |
+|---|---|
+| `public.hub_push_subscriptions` | Endpoint unic, utilizator Auth, origine, mediu, chei de abonament și preferințe. RLS activ, operații directe rezervate rolului de serviciu. |
+| `hub_push_internal.hub_push_dispatch_settings` | Setări globale într-un singur rând, cu revizie și moment de aplicare. |
+| `hub_push_internal.hub_push_queued_events` | Eveniment din istoric, prag, tip, origine și revizia setărilor. |
+| `hub_push_internal.hub_push_deliveries` | Revendicări de expediere, unice pe eveniment, prag și hash-ul endpointului. |
+| `hub_push_internal.hub_push_request_origins` | Originea creării și ID-ul evenimentului `created` pentru fiecare dosar eligibil pentru remindere. |
+
+`hub_push_save_subscription` scrie abonamentul fără a transfera endpointul
+între conturi sau origini. `hub_push_claim_created` și `hub_push_claim_event`
+revendică loturi eligibile pentru dispatcher, iar
+`hub_push_reminder_sendable` reverifică reminderul înainte de expediere.
+Aceste RPC-uri sunt rezervate rolului de serviciu.
+`hub_push_admin_event_settings` validează rolul Admin în baza de date și
+verifică revizia la salvare. `hub_push_admin_settings` păstrează contractul
+anterior pentru setările de bază.
+
+Verificarea pre-merge read-only în Supabase Production a găsit în
+registrul de migrări cele patru versiuni pentru prototipul Push,
+Solicitări Dezmembrări, HUB Push și extinderea cu evenimente și remindere.
+A confirmat publicarea celor trei tabele în `supabase_realtime` și existența
+jobului activ `hub-push-unclaimed-reminders`. Pentru rutarea mesajelor și izolarea mediilor, vezi
+[HUB Web Push](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push).
+
 ## Constatări, Repartizări, Atelier Rapid și Echipe — 24.11.2026, APLICAT ÎN PRODUCȚIE ȘI VERIFICAT LIVE
 
 **Statut producție: APPLIED și VERIFICAT LIVE** pe proiectul Supabase de producție `xyovkxmtbvgcwavuyxxu`.
@@ -47,6 +111,10 @@ Această actualizare documentară nu a executat SQL și nu a aplicat migrări pe
   - Acordă `GRANT UPDATE (user_id) ON TABLE public.service_personal TO authenticated` (sub politica existentă `hub_personal_update`, care cere Admin sau `admin_echipe`);
   - Înlocuiește politica de inserare: `hub_personal_insert_unlinked` permite INSERT numai pentru Admin / `admin_echipe` și forțează `user_id IS NULL` la creare (persoanele se creează fără cont asociat);
   - **Fără DELETE și fără UNIQUE pe user_id:** tabela nu primește DELETE, iar `user_id` nu are constrângere UNIQUE în DB (același cont poate fi asociat la multiple departamente ale aceluiași angajat; unicitatea pe persoană este validată de interfața Admin).
+
+- [`20261124150000_handle_new_user_email_search_path.sql`](../supabase/migrations/20261124150000_handle_new_user_email_search_path.sql) (documentat după aplicare manuală pe producție, 24.11.2026; neaplicat din repository):
+  - `handle_new_user()` (`SECURITY DEFINER`, `SET search_path TO ''`) inserează în `auth_profiles` `id`, `email = NEW.email`, `nume/prenume/telefon = ''` și `rol_id = 3`;
+  - backfill idempotent al emailurilor lipsă din `auth.users`; nu modifică granturile `EXECUTE`, RLS sau roluri.
 
 ### 2. Politici RLS și restricții pe operații
 - **Atelier Rapid:** SELECT (`hub_atelier_read`), INSERT (`hub_atelier_insert`) și UPDATE (`hub_atelier_update`) sunt strict izolate pe mașinile deschise și repartizate activ; nu se acordă DELETE;
@@ -819,7 +887,7 @@ Granturile standard pentru rolurile API `anon` și/sau `authenticated` există p
 | `create_deviz_final_from_constatare(bigint,jsonb,jsonb)` | invoker | validează autentificarea, permisiunea, payload-ul și unicitatea; inserează atomic antetul și liniile |
 | `handle_new_user()` | `SECURITY DEFINER` | trigger de creare profil după un utilizator nou Auth |
 
-`handle_new_user()` inserează `rol_id = 3`. Comentariul din cod indică „Mecanic”, dar catalogul curent spune că rolul 3 este `Birou`; această discrepanță este explicită și nu trebuie interpretată automat.
+`handle_new_user()` inserează `email = NEW.email` și `rol_id = 3`, cu `search_path` fixat la gol (verificat live 24.11.2026). Rolul 3 este `Birou` în catalogul curent; vechiul comentariu „Mecanic” nu mai există în definiția live (funcția nu are comentariu). Rolul implicit rămâne decizie de business neschimbată.
 
 ### 5.3 Funcții private
 
@@ -833,7 +901,7 @@ Granturile standard pentru rolurile API `anon` și/sau `authenticated` există p
 - `auth.users` după inserare → `handle_new_user()`;
 - `comenzi_piese_sh` înainte de update → funcția de metadate private.
 
-Advisorul indică un `search_path` mutabil pentru `handle_new_user()`. Drepturile `EXECUTE` pentru unele funcții `SECURITY DEFINER` sunt acordate prea larg (inclusiv `anon`/`authenticated`), ceea ce necesită revizuire.
+`search_path` al `handle_new_user()` este fixat (nu mai este mutabil). Drepturile `EXECUTE` pentru unele funcții `SECURITY DEFINER` sunt acordate prea larg (inclusiv `anon`/`authenticated`), ceea ce necesită revizuire.
 
 ## 6. Storage
 
@@ -872,13 +940,15 @@ Jobul cron `trimite-alerte-job` este activ cu expresia `0 8 * * *`. Fusul orar e
 
 Lipsa verificării JWT și folosirea service role în interiorul funcției fac endpointul o zonă sensibilă. Din codul distribuit nu a fost observată o verificare alternativă a unui secret de apel.
 
-## 8. Realtime
+## 8. Realtime la auditul inițial
 
 Cod client Realtime există în dashboard, AWB, Generator, Telefoane și Flotă. La verificare, interogarea publicației `supabase_realtime` nu a întors tabele. Prin urmare:
 
-- abonamentele pot fi inactive în starea curentă;
+- abonamentele puteau fi inactive la data auditului;
 - pollingul la 60 de secunde din dashboard asigură totuși reîmprospătare periodică;
 - paginile fără fallback nu trebuie presupuse ca actualizate live.
+
+Pentru tabelele adăugate ulterior, vezi [Solicitări Dezmembrări](#solicitări-dezmembrări).
 
 ## 9. Migrații și diferența local–remote
 
@@ -891,7 +961,7 @@ Această documentație descrie schema remote curentă, nu doar migrarea prezent�
 ### Securitate
 
 - **istoric depășit (12.10.2026):** avertismentul Security Definer pentru `stoc_view_curent`; producția verificată la 03.11.2026 are `security_invoker=true`;
-- `handle_new_user` cu `search_path` mutabil;
+- **istoric depășit (24.11.2026):** `handle_new_user` cu `search_path` mutabil; acum fixat la gol;
 - **istoric depășit (12.10.2026):** 19 tabele publice fără RLS; la 03.11.2026 producția are 0 tabele publice cu RLS dezactivat;
 - extensia `pg_net` instalată în schema `public`;
 - funcții `SECURITY DEFINER` executabile de roluri largi;

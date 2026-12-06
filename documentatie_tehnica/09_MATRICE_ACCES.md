@@ -231,7 +231,7 @@ Consecințe:
 
 - `private.has_hub_permission(text)` este `SECURITY DEFINER`, cu `EXECUTE` numai pentru `authenticated` și `search_path` fixat;
 - `can_capture_dezmembrari()` și `can_manage_dezmembrari()` sunt `SECURITY DEFINER` și executabile de `PUBLIC`, `anon`, `authenticated`, `service_role`; corpul verifică `auth.uid()`, dar granturile sunt mai largi decât necesar;
-- `handle_new_user()` este `SECURITY DEFINER`, are `search_path` nefixat și poate fi executată de roluri publice, deși este funcție trigger;
+- `handle_new_user()` este `SECURITY DEFINER`, are `search_path` fixat la gol (verificat 24.11.2026) și rămâne executabilă de `PUBLIC`, `anon`, `authenticated`, `service_role` (ACL live), deși este funcție trigger;
 - `create_deviz_final_from_constatare()` este invoker, accesibilă `authenticated`/`service_role`, verifică `deviz_final` și creatorul; tabelele destinație fără RLS permit însă ocolirea RPC-ului.
 
 ### 5.3 Edge Functions
