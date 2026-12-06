@@ -33,7 +33,7 @@ async function send(admin: SupabaseClient, row: Delivery, vapid: VapidKeys, even
     const payload = await buildPushPayload({
       data: { kind: event.kind, eventId: event.eventId, requestId: row.request_id, persistent: row.require_interaction,
         ...(event.reminderMinutes === null ? {} : { reminderMinutes: event.reminderMinutes }) },
-      options: { ttl: 300, urgency: "normal" },
+      options: { ttl: 300, urgency: "high" },
     }, { endpoint: url.href, expirationTime: null, keys: { p256dh: row.p256dh, auth: row.auth } }, vapid);
     // O preluare sau o finalizare după revendicare anulează reminderul chiar înainte de expediere.
     if (event.reminderMinutes !== null) {
