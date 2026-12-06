@@ -6,6 +6,34 @@ permisiuni și cheile existente din profil, fără curățare în masă a JSON-u
 Starea eliminării din producție este în
 [03](03_SUPABASE.md#bază-vin--eliminat-la-12112026).
 
+## Autentificare și logout local
+
+În [pagina de login](../modules/admin/login.html), câmpul de email sau poreclă
+folosește `autocomplete="username"`, iar parola folosește
+`autocomplete="current-password"` pentru completarea credențialelor existente.
+
+Logout-ul manual din [HUB](../index.html) și [Atelier Rapid](../js/atelier_rapid.js)
+și logout-ul automat din [session-timeout.js](../js/session-timeout.js) apelează
+`auth.signOut({ scope: 'local' })`. Domeniul este sesiunea Supabase curentă,
+inclusiv filele care partajează acea sesiune în browser. Sesiunile independente
+ale aceluiași cont pe alte dispozitive rămân active.
+
+Pe paginile care încarcă scriptul de timeout, limita este de 30 de minute
+pentru non-Admin, cu activitatea sincronizată între file prin `localStorage`.
+Scriptul reevaluează accesul la `TOKEN_REFRESHED`. Vezi
+[rezultatele testelor de logout și timeout](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare).
+
+## Acces la Solicitări Dezmembrări
+
+Cardul HUB și pagina registrului acceptă Admin (`rol_id = 1`) sau
+`auth_profiles.permissions.dezmembrari_solicitari === true`. Bifa „Solicitări
+Dezmembrări” este disponibilă în Gestionare Useri, independent de bifele de
+captură și gestiune a inventarului. Registrul este comun colegilor autorizați.
+Responsabilul este înregistrat la preluare, iar drepturile de actualizare sunt
+date de permisiunea modulului și de starea dosarului.
+Vezi [RLS și RPC](03_SUPABASE.md#solicitări-dezmembrări) și
+[controlul Admin pentru Push](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push).
+
 ## Frontend curent, regulă de business și DB — 03.11.2026
 
 **NEEDS_REVIEW pentru autorizarea efectivă.** Citirea surselor locale nu testează

@@ -22,6 +22,36 @@ de navigare. Citirile pentru căutare rămân distincte de contoarele eliminate;
 comportamentul curent este descris în [02, §2](02_MODULE.md#2-nucleu-și-autentificare).
 Pasajele Dashboard din arhiva de mai jos păstrează fluxul anterior.
 
+## Solicitări Dezmembrări
+
+1. Colegul creează o solicitare cu vehicul și cel puțin o piesă. VIN-ul, anul,
+   motorizarea și observațiile generale sunt opționale. Solicitarea intră în
+   registru ca „Nepreluată” (`unclaimed`), cu piesele în ordinea introdusă.
+2. Deschiderea de către primul coleg diferit de autor înregistrează prima
+   vizualizare. „Preia solicitarea” alocă responsabilul și trece dosarul în
+   „În căutare” (`searching`). Dacă preluarea este prima interacțiune a
+   unui coleg diferit de autor, ea consemnează și prima vizualizare.
+3. În căutare, fiecare piesă poate trece de la neverificată (`unchecked`)
+   la „Găsită” (`found`) sau „Lipsă” (`missing`) și poate reveni la
+   neverificată. Observațiile pe piesă pot fi editate cât timp dosarul este
+   deschis. Cronologia păstrează acțiunile, actorii și momentele.
+4. „Finalizează căutarea” mută dosarul în „Verificată” (`checked`) după verificarea tuturor
+   pieselor. După informarea clientului, colegul folosește „Client informat –
+   Finalizează” pentru a trece în „Finalizată” (`closed`).
+
+Butonul „WhatsApp” de pe fiecare piesă deschide un dialog cu textul pregătit
+(ID-ul solicitării, vehicul, an, motorizare, piesă și rezultat). Fotografiile
+pot fi selectate din galerie sau capturate de pe dispozitiv. Pe browserele
+compatibile, Web Share deschide meniul nativ cu fișierele și textul, iar
+utilizatorul alege WhatsApp și trimite mesajul. Dacă partajarea e
+indisponibilă, utilizatorul copiază textul și atașează manual fotografiile în
+WhatsApp. Fișierele stau temporar în dialog; partajarea nu încarcă fișiere în
+Supabase/R2/Drive și nu schimbă starea dosarului.
+
+Contractul de [date, RPC și Realtime](03_SUPABASE.md#solicitări-dezmembrări)
+și [evenimentele Push](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push) sunt
+documentate separat de pașii operatorului.
+
 ---
 
 ## Arhivă documentară — stări și planuri anterioare

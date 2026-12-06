@@ -370,6 +370,19 @@ schimbări de furnizor, corectare, resetarea formularului și salvare.
 
 Fotografiile sunt proiectate ca private în Google Drive/Cloudflare R2 și sunt referite prin metadate în Supabase.
 
+### 7.3 Solicitări Dezmembrări
+
+Registrul operațional are propria pagină,
+[solicitari_dezmembrari.html](../modules/stocuri/solicitari_dezmembrari.html),
+cu [JS](../js/solicitari_dezmembrari.js) și [CSS](../css/solicitari_dezmembrari.css)
+dedicate. Din Centrul de Alerte al HUB se intră prin cardul cu contoarele
+„Nepreluate” și „În căutare”. Pagina are listă cu căutare și filtre, dosar cu
+piese și cronologie, dialog foto pe piesă și preferințe Push pe dispozitiv.
+Registrul are propriul model de date, separat de inventarul de la §7.1–7.2.
+Consultă [fluxul](05_FLUXURI_PRINCIPALE.md#solicitări-dezmembrări),
+[accesul](04_ROLURI_SI_ACCES.md#acces-la-solicitări-dezmembrări) și
+[stadiul validării](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare).
+
 ## 8. Administrare
 
 ### 8.1 Panou Admin principal
@@ -389,6 +402,7 @@ Fotografiile sunt proiectate ca private în Google Drive/Cloudflare R2 și sunt 
 - dezmembrări (`dezmembrari_manage`);
 - audit (`admin_audit`);
 - utilizatori și permisiuni (`admin_useri`);
+- Notificări Push, tab rezervat Adminului (`rol_id = 1`). Vezi [setările de expediere](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push).
 - TODO; vizibil și accesibil exclusiv Adminului (`rol_id = 1`), fără permisiune separată în `auth_profiles.permissions` și fără bifă TODO în Gestionare Useri. Utilizatorii non-Admin nu văd tabul și nu îl pot deschide direct; tentativa de acces direct îi redirecționează către primul tab Admin permis. Regula de acces frontend este detaliată în [04, §6](04_ROLURI_SI_ACCES.md#6-acces-în-admin).
 
 Date accesate: `service_personal` S/I/U, `auth_profiles` S/U, `devize` S/U/D, `deviz_final_header` și `deviz_final_linii` S/D, `dezmembrari_items` S, `todo_tasks` CRUD, `audit_logs` S, `stoc_produse` S/U, `stoc_miscari` S/D, `admin_announcements` CRUD, `comenzi_piese_sh` S/U/D, `config_alerte` S/U și `flota_auto` S/U.

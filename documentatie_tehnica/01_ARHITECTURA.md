@@ -1,5 +1,10 @@
 # Arhitectura HUB AUTO v2
 
+În `feature-responsive`, registrul Solicitări Dezmembrări folosește
+Supabase Realtime, iar HUB Web Push are service worker propriu pentru
+notificări. Vezi [date și Realtime](03_SUPABASE.md#solicitări-dezmembrări)
+și [arhitectura Push](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push).
+
 ## Arhitectură locală verificată static — 03.11.2026
 
 Repository-ul principal este `/media/aza/Depozit_Mint/HUB_v2`; verifică branch-ul
@@ -227,7 +232,7 @@ Fluxul tipic al unei pagini este:
 
 `session-timeout.js` implementează 30 de minute de inactivitate pentru utilizatorii care nu sunt Admin. Activitatea este sincronizată între taburi prin `localStorage`, iar schimbările de autentificare sunt urmărite. Deoarece fișierul nu este inclus de toate paginile, comportamentul nu este uniform în întregul HUB.
 
-Unele module folosesc canale Supabase Realtime, iar dashboardul combină abonamentele cu polling la 60 de secunde. La verificarea curentă, publicația `supabase_realtime` nu conținea tabele, astfel încât eficiența abonamentelor nu este confirmată.
+Unele module folosesc canale Supabase Realtime, iar dashboardul combina abonamentele cu polling la 60 de secunde la auditul inițial. La acel audit, publicația `supabase_realtime` nu conținea tabele. Vezi [migrarea și consumatorii actuali ai registrului](03_SUPABASE.md#solicitări-dezmembrări).
 
 ## 7. Tipărire și transfer local de date
 
@@ -235,7 +240,7 @@ Paginile de tipărire pentru constatări și devize nu reîncarcă direct datele
 
 ## 8. Publicare și PWA
 
-`vercel.json` configurează livrarea aplicației statice. `manifest.json` și `manifest-dz.json`, împreună cu iconurile, oferă metadate PWA. Nu a fost identificat un service worker local în inventarul curent; prin urmare, existența manifestelor nu dovedește un mod offline complet.
+`vercel.json` configurează livrarea aplicației statice. `manifest.json` și `manifest-dz.json`, împreună cu iconurile, oferă metadate PWA. Workerul actual este documentat în [HUB Web Push](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push).
 
 ## 9. Caracteristici arhitecturale importante
 

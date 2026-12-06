@@ -1,5 +1,99 @@
 # Dependențe și integrări
 
+## HUB Web Push
+
+### Abonamente și service worker
+
+Preferințele din clopoțelul Solicitări Dezmembrări se aplică pe dispozitiv.
+[Clientul Push](../js/hub-push.js) folosește un context securizat, solicită
+permisiunea browserului la acțiunea utilizatorului și abonează dispozitivul
+prin Push API cu cheia publică VAPID. Funcția Edge
+[`hub-push-subscriptions`](../supabase/functions/hub-push-subscriptions/index.ts)
+validează JWT-ul și originea exactă. Pentru citire și activare verifică și
+accesul la modul. Dezactivarea șterge abonamentul propriu de pe server și îl
+dezabonează din browser, inclusiv după retragerea accesului la modul.
+La logout manual sau prin timeout, o pagină Solicitări care primește
+schimbarea sesiunii încearcă să dezaboneze local abonamentul cunoscut.
+Logout-ul din altă pagină poate lăsa abonamentul activ dacă Solicitări este
+închisă sau dezabonarea eșuează. În acest caz, la dispatch activ pot apărea
+notificări generice după logout. Dezactivarea din clopoțel este operația
+care șterge rândul de pe server. Pagina Solicitări nu încarcă propriul
+script de timeout de inactivitate.
+
+[`/sw.js`](../sw.js) este înregistrat cu scope `/` și gestionează Push.
+Afișează mesaje generice, fără date de vehicul, piese sau observații.
+Opțiunea de persistență se transmite ca `requireInteraction` către browser.
+La eșecul afișării cu pictogramă, workerul încearcă fără pictogramă.
+La click, focalizează o filă care afișează deja dosarul sau deschide
+pagina Solicitări cu `?request=<id>` pe aceeași origine. Dacă sesiunea
+lipsește, pagina redirecționează la login cu destinația în `returnTo`.
+După autentificare, loginul păstrează ID-ul și revine la dosar dacă
+profilul permite accesul și solicitarea este vizibilă prin RLS.
+Workerul gestionează notificările, fără cache offline.
+
+Prototipul [`/web-push-test/`](../web-push-test/index.html) folosește
+propriul worker cu scope `/web-push-test/`, tabelul `web_push_test_subscriptions`
+și funcția `web-push-test-send`. Abonamentele prototipului sunt independente de
+cele HUB descrise în [catalogul Supabase](03_SUPABASE.md#date-și-rpc-pentru-hub-web-push).
+
+### Expediere, moduri și izolare
+
+Evenimentele eligibile din istoricul solicitărilor și reminderele sunt puse
+în coadă de baza de date. `pg_net` apelează server–server funcția Edge
+[`hub-push-dispatch`](../supabase/functions/hub-push-dispatch/index.ts) cu
+un secret dedicat. Dispatcherul revendică loturi eligibile prin RPC,
+transmite prin Web Push cu VAPID și elimină abonamentele expirate la
+răspunsurile HTTP 404/410. Folosește urgența `high` și TTL de **300 de
+secunde**. Acceptarea de către serviciul Push confirmă preluarea mesajului
+pentru livrare, iar afișarea pe dispozitiv se validează separat.
+
+Tabul „Notificări Push” din Admin controlează modul global și are comutatoare
+pentru modul și fiecare eveniment. Setările sunt comune, cu verificare
+server-side a rolului Admin.
+
+| Mod | Destinatari |
+|---|---|
+| `OFF` | Expedierea este oprită. |
+| `TEST` | Abonamentele eligibile ale administratorului activ selectat. |
+| `LIVE` | Conturile active cu acces la modul și abonament activ în mediul eligibil, conform evenimentului. Actorul evenimentului este exclus. |
+
+Preview și Production au liste disjuncte de origini HTTPS exacte și
+comutatoare de dispatch server-side independente. Pentru evenimentele
+imediate, mediul rezultă din originea acțiunii. Pentru remindere, rezultă
+din originea salvată la crearea solicitării. Dispatcherul respinge
+originile necunoscute sau ambigue și selectează abonamente numai din
+mediul și lista de origini autorizate aferente. Modul `LIVE` este o setare de
+destinatari și respectă comutatorul de dispatch al fiecărui mediu.
+Verificarea pre-merge read-only în Supabase Production a confirmat modul
+global **`OFF`**. Dispatch-ul HUB Push în Production este astfel oprit
+efectiv. Comutatorul Edge de Production rămâne declarat dezactivat în stadiul
+raportat, iar valoarea sa nu a fost citită direct în această verificare.
+
+### Evenimente și remindere
+
+| Eveniment | Destinatar în `LIVE` |
+|---|---|
+| `request-created` | Colegii eligibili, cu excluderea autorului solicitării. |
+| `request-claimed` | Autorul solicitării. |
+| `part-observation-changed` | Responsabilul solicitării. |
+| `part-status-updated` | Responsabilul solicitării. |
+| `search-completed` | Autorul solicitării, când căutarea trece în `checked`. |
+| `request-unclaimed-reminder` | Colegii eligibili, cu excluderea autorului solicitării. |
+
+O salvare care schimbă și statusul, și observația unei piese produce cel
+mult o notificare. Statusul are prioritate când comutatorul său este activ.
+Prima vizualizare și închiderea după informarea clientului apar numai în
+cronologie.
+
+Jobul `hub-push-unclaimed-reminders` rulează la fiecare minut și caută
+solicitările încă nepreluate, fără responsabil, la cele două praguri calculate
+de la creare. Consideră doar pragurile scadente după intrarea în vigoare a
+setărilor. Coada deduplică fiecare prag pentru aceeași solicitare, iar
+dispatcherul verifică din nou eligibilitatea chiar înainte de expediere.
+Pragurile operaționale de **15 și 30 de minute** au fost restabilite și
+confirmate prin citire read-only în Supabase Production. Vezi
+[validările și restanțele](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare).
+
 ## Dependențe locale — reconciliere statică la 03.11.2026
 
 Managerul și căutarea comună sunt încărcate din sursele `modules/manager/`, inclusiv
@@ -199,7 +293,9 @@ Acest modul nu este sincronizat cu `stoc_produse`/`stoc_miscari`; cele două sur
 
 ## 10. PWA
 
-Există `manifest.json`, `manifest-dz.json` și iconuri. Nu a fost găsit un service worker în structura curentă. Rezultă:
+Inventarul istoric a identificat `manifest.json`, `manifest-dz.json` și iconurile.
+Workerul adăugat ulterior este documentat în [HUB Web Push](#hub-web-push).
+Pentru instalare și offline:
 
 - aplicația poate furniza metadate pentru instalare;
 - nu este confirmat caching offline sau interceptarea cererilor;

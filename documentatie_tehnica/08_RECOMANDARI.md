@@ -1,5 +1,23 @@
 # Recomandări
 
+## TODO — validări Solicitări Dezmembrări, Push și autentificare
+
+Stadiu pre-merge pentru `feature-responsive`. Testele pe dispozitive sunt
+raportate de utilizator. Configurația bazei a fost verificată separat prin
+citire read-only, iar traseul linkului din notificare a fost verificat prin
+simulare locală cu autentificare simulată.
+[Starea configurării Push](06_DEPENDENTE_SI_INTEGRARI.md#expediere-moduri-și-izolare).
+
+- [x] Actualizarea prin Supabase Realtime a Solicitărilor Dezmembrări.
+- [x] Primirea notificărilor HUB Web Push pe desktop.
+- [x] Izolarea logout-ului manual și a timeout-ului de inactivitate pe
+  dispozitive reale. Sesiunea independentă a aceluiași cont a rămas activă.
+- [ ] **NEEDS_REVIEW** Reproduce și verifică livrarea cu Android blocat.
+  Notificările sunt intermitente, inclusiv în prototipul original.
+- [ ] **NEEDS_REVIEW** Validează notificările pe iPhone și pe telefonul colegului.
+- [ ] **NEEDS_REVIEW** Validează explicit menținerea sesiunii și reevaluarea
+  accesului la refresh-ul tokenului.
+
 ## Concluzie și limite — 21.10.2026
 
 Activarea planificată este finalizată: 36/36 tabele publice RLS ON în producție și LAB. Nu există următor tabel public de „pornit” în lotul documentat.
