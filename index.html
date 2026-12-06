@@ -236,9 +236,10 @@
         }
     });
     
+    /* Ieșirea închide sesiunea curentă pe acest dispozitiv. */
     async function IesiDinCont() {
         window.dispatchEvent(new Event('hub:before-signout'));
-        await supabaseClient.auth.signOut();
+        await supabaseClient.auth.signOut({ scope: 'local' });
         window.location.href = 'modules/admin/login.html';
     }
     

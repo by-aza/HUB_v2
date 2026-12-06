@@ -32,14 +32,15 @@
     <h2>CSN GARAGE HUB</h2>
     <p style="color: #a8a8b3; font-size: 14px; margin-bottom: 24px;">Introduceți datele pentru conectare</p>
     
+    <!-- Atributele autocomplete identifică utilizatorul și parola curentă în browser. -->
     <form id="loginForm">
         <div class="input-group">
             <label for="email">User sau Email</label>
-            <input type="text" id="email" required placeholder="marian sau email@firma.ro">
+            <input type="text" id="email" autocomplete="username" required placeholder="marian sau email@firma.ro">
         </div>
         <div class="input-group">
             <label for="password">Parolă</label>
-            <input type="password" id="password" required placeholder="••••••••">
+            <input type="password" id="password" autocomplete="current-password" required placeholder="••••••••">
         </div>
         <button type="submit">Intră în cont</button>
     </form>

@@ -540,9 +540,9 @@
     supabaseClient.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') window.location.replace(LOGIN_URL);
     });
-    /* ieșire: închide sesiunea Supabase și revine la autentificare */
+    /* ieșire: închide sesiunea Supabase curentă și revine la autentificare */
     $('arLogout').addEventListener('click', async () => {
-      try { await supabaseClient.auth.signOut(); } catch (err) { console.error(err); }
+      try { await supabaseClient.auth.signOut({ scope: 'local' }); } catch (err) { console.error(err); }
       window.location.href = LOGIN_URL;
     });
   }
