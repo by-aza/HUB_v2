@@ -23,11 +23,20 @@
   const detail = byId("request-detail-content");
   const search = byId("request-search");
   const filter = byId("request-filter");
+  const activeView = byId("view-active");
+  const archiveView = byId("view-archive");
+  const searchByView = { active: "", archive: "" };
+  let registerView = "active";
   const kpis = document.querySelectorAll("#request-kpis [data-filter]");
   const dialog = byId("request-dialog");
+  const reopenDialog = byId("reopen-dialog");
+  let reopenRequestId;
   const form = byId("request-form");
   const clock = new Intl.DateTimeFormat("ro-RO", { hour: "2-digit", minute: "2-digit" });
-  const mobile = window.matchMedia("(max-width: 767.98px)");
+  /* Același prag ca în CSS pentru navigarea într-un singur panou. */
+  const mobile = window.matchMedia("(max-width: 1099.98px)");
+  /* Partajarea pe piesă rămâne disponibilă și pe telefoane în peisaj. */
+  const partShareLayout = window.matchMedia("(max-width: 767.98px), (pointer: coarse) and (hover: none)");
   const backToRequests = byId("back-to-requests");
   const formMessage = byId("request-form-message");
   const newRequest = byId("new-request");
@@ -42,10 +51,17 @@
   const pushStatus = byId("push-status");
   let pushManager;
   let pushBusy = false;
-  /* Dialogul foto este în afara dosarului reconstruit de Realtime. */
+  /* Dialogurile WhatsApp sunt în afara dosarului reconstruit de Realtime. */
+  const whatsappDialog = byId("whatsapp-dialog");
+  const whatsappText = byId("whatsapp-text");
+  const whatsappFeedback = byId("whatsapp-feedback");
+  const whatsappLink = byId("open-whatsapp");
+  let whatsappSession;
   const photoDialog = byId("photo-dialog");
   const photoForm = byId("photo-form");
   const photoText = byId("photo-text");
+  const photoPrice = byId("photo-price");
+  const priceSuffix = "\n\nPreț, vă rog!";
   const photoFeedback = byId("photo-feedback");
   const photoShare = byId("share-photos");
   const photoSources = byId("photo-sources");
@@ -72,6 +88,7 @@
   let cameraSession;
   let selectedId;
   let authorized = false;
+  let canFinalize = false;
   let loaded = false;
   let readFailed = false;
   let channel;
@@ -87,6 +104,30 @@
     return String(value).replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     })[char]);
+  }
+
+  /* Observațiile rămân text simplu, cu linkuri validate numai pentru HTTP și HTTPS. */
+  function observationMarkup(value) {
+    let markup = "";
+    let end = 0;
+    for (const match of value.matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)) {
+      let candidate = match[0].replace(/[.,;!?]+$/, "");
+      while (candidate.endsWith(")") &&
+          candidate.split(")").length > candidate.split("(").length) {
+        candidate = candidate.slice(0, -1);
+      }
+      let url;
+      try {
+        url = new URL(candidate);
+      } catch {
+        continue;
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:") continue;
+      markup += escapeHtml(value.slice(end, match.index));
+      markup += `<a href="${escapeHtml(url.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(candidate)}</a>`;
+      end = match.index + candidate.length;
+    }
+    return markup + escapeHtml(value.slice(end));
   }
 
   function normalize(value) {
@@ -175,13 +216,24 @@
     });
   }
 
-  /* Rândurile afișate sunt determinate de căutare și de filtrul ales. */
+  /* Arhiva păstrează căutarea proprie și afișează numai solicitările finalizate. */
+  function setRegisterView(view) {
+    if (view === registerView) return;
+    searchByView[registerView] = search.value;
+    registerView = view;
+    search.value = searchByView[view];
+    list.scrollTop = 0;
+  }
+
+  /* Rândurile afișate sunt determinate de vizualizare, căutare și status. */
   function renderList({ preserveSelection = false } = {}) {
     const previousScroll = list.scrollTop;
     const pageScroll = window.scrollY;
+    const archive = registerView === "archive";
+    const inView = requests.filter((request) => (request.status === "closed") === archive);
     const terms = normalize(search.value.trim()).split(/\s+/).filter(Boolean);
-    const visible = requests.filter((request) => {
-      if (filter.value !== "all" && request.status !== filter.value) return false;
+    const visible = inView.filter((request) => {
+      if (!archive && filter.value !== "all" && request.status !== filter.value) return false;
       const searchable = normalize([
         request.vehicle, request.vin, request.colleague, `SD-${request.id}`,
         ...request.parts.map((item) => item.name),
@@ -189,16 +241,20 @@
       return terms.every((term) => searchable.includes(term));
     });
     const previousSelection = selectedId;
-    if (!selectedRequest() || (!preserveSelection && !mobileDetailOpen &&
-        !visible.some((request) => request.id === selectedId))) {
+    const selectionPool = preserveSelection ? inView : visible;
+    if (!selectedRequest() || (!mobileDetailOpen && !selectionPool.some((request) => request.id === selectedId))) {
       selectedId = visible[0]?.id;
     }
 
-    byId("request-count").textContent = `${visible.length} din ${requests.length}`;
+    activeView.setAttribute("aria-pressed", String(!archive));
+    archiveView.setAttribute("aria-pressed", String(archive));
+    byId("register-title").textContent = archive ? "Arhivă finalizate" : "Registru solicitări";
+    byId("request-filter-field").hidden = archive;
+    byId("request-count").textContent = `${visible.length} din ${inView.length}`;
     for (const kpi of kpis) {
       const status = kpi.dataset.filter;
       kpi.querySelector("strong").textContent = requests.filter((request) => request.status === status).length;
-      kpi.setAttribute("aria-pressed", String(filter.value === status));
+      kpi.setAttribute("aria-pressed", String(archive ? status === "closed" : filter.value === status));
       kpi.disabled = !authorized || !loaded;
     }
 
@@ -218,7 +274,9 @@
       ${request.status === "unclaimed" ? `<button class="sd-button sd-quick-claim" type="button" data-claim-request="${request.id}" aria-label="Preia solicitarea SD-${request.id}"${pendingWrites.has(`claim:${request.id}`) ? " disabled" : ""}>Preia</button>` : ""}
       </li>`).join("") || '<li class="sd-empty">Nicio solicitare pentru filtrele selectate.</li>';
     if (!loaded) list.innerHTML = `<li class="sd-empty">${readFailed ? "Solicitările nu sunt disponibile." : "Se încarcă solicitările…"}</li>`;
-    if (loaded && !requests.length) list.innerHTML = '<li class="sd-empty">Nu există solicitări.</li>';
+    if (loaded && !inView.length) {
+      list.innerHTML = `<li class="sd-empty">${archive ? "Arhiva nu conține solicitări finalizate." : "Nu există solicitări active."}</li>`;
+    }
     renderDetail();
     if (!preserveSelection && selectedId !== previousSelection) void loadTimeline(selectedId);
     list.scrollTop = previousScroll;
@@ -233,10 +291,13 @@
     }
     if (request.status === "searching") {
       const disabled = !request.parts.length || verified < request.parts.length ? " disabled" : busy("check");
-      return `<button class="sd-button sd-primary" type="button" data-action="verify"${disabled}>Finalizează căutarea</button>`;
+      return `<button class="sd-button sd-primary" type="button" data-action="verify"${disabled}>Finalizează verificarea</button>`;
     }
-    if (request.status === "checked") {
-      return `<button class="sd-button sd-primary" type="button" data-action="close"${busy("close")}>Client informat – Finalizează</button>`;
+    if (canFinalize && request.status === "checked") {
+      return `<button class="sd-button sd-primary" type="button" data-action="close"${busy("close")}>Finalizează solicitarea</button>`;
+    }
+    if (canFinalize && request.status === "closed") {
+      return `<button class="sd-button" type="button" data-action="reopen" aria-haspopup="dialog" aria-controls="reopen-dialog"${busy("reopen")}>Redeschide solicitarea</button>`;
     }
     return "";
   }
@@ -250,7 +311,8 @@
     if (!request.timeline.length) return '<li>Niciun eveniment înregistrat.</li>';
     const actions = {
       created: "Solicitare înregistrată", first_viewed: "Prima vizualizare",
-      claimed: "Solicitare preluată", checked: "Căutare finalizată", closed: "Client informat — solicitare finalizată",
+      claimed: "Solicitare preluată", checked: "Verificare finalizată", closed: "Solicitare finalizată",
+      reopened: "Solicitare redeschisă",
     };
     return request.timeline.map((event) => {
       const item = request.parts.find((piece) => piece.id === String(event.piesa_id));
@@ -267,11 +329,12 @@
 
   /* Liniile scurte de pe mobil afișează doar datele disponibile. */
   function mobileVehicleMarkup(request) {
-    return `<div class="sd-vehicle-lines">
+    const lines = `
       ${request.year || request.engine ? `<p>${escapeHtml([request.year, request.engine].filter(Boolean).join(" · "))}</p>` : ""}
       ${request.vin ? `<p>VIN <span class="sd-vin">${escapeHtml(request.vin)}</span></p>` : ""}
       ${request.colleague ? `<p>${escapeHtml(request.colleague)}${request.claimedAt ? ` · preluată la ${timeMarkup(request.claimedAt)}` : ""}</p>` : ""}
-    </div>`;
+    `;
+    return lines.trim() ? `<div class="sd-vehicle-lines">${lines}</div>` : "";
   }
 
   /* Dosarul afișează vehiculul, progresul pieselor și cronologia. */
@@ -279,7 +342,7 @@
     const request = selectedRequest();
     if (!request) {
       detail.innerHTML = '<p class="sd-empty">Nicio solicitare selectată.</p>';
-      syncPhotoDialog();
+      syncShareDialogs();
       return;
     }
     const focused = detail.contains(document.activeElement) && document.activeElement.matches("textarea[data-note-id]")
@@ -292,67 +355,92 @@
       (notes) => notes.dataset.partNotes,
     ));
     const timeline = `<ol class="sd-timeline">${timelineMarkup(request)}</ol>`;
-    /* Fiecare piesă oferă acces la mesajul WhatsApp, indiferent de partajarea nativă. */
+    /* Fiecare piesă are acțiuni de verificare și un editor, plus WhatsApp pe mobil. */
     const parts = request.parts.map((item) => {
       const name = escapeHtml(item.name);
       const disabled = request.status === "searching" && !pendingWrites.has(`part:${item.id}`) ? "" : " disabled";
       const toggles = ["found", "missing"].map((status) =>
-        `<button class="sd-part-toggle" type="button" data-part-status="${status}" aria-pressed="${item.status === status}"${disabled}>${partLabels[status]}</button>`).join("");
+        `<button class="sd-part-toggle" type="button" data-part-status="${status}" aria-pressed="${item.status === status}"${disabled}>
+          <span aria-hidden="true">${status === "found" ? "✓" : "×"}</span> ${partLabels[status]}
+        </button>`).join("");
       const draft = noteDrafts.get(item.id);
       const note = draft ?? item.notes;
-      const readOnly = request.status === "closed" ? " readonly" : "";
-      const notesInput = `<textarea rows="1" maxlength="400" data-note-id="${item.id}" aria-label="Observații — ${name}" placeholder="Observații pentru piesă…"${readOnly}>
+      const savedNote = item.notes.trim() ? `<p class="sd-observations sd-saved-note">${observationMarkup(item.notes)}</p>` : "";
+      const editor = request.status === "closed" ? "" :
+        `<details class="sd-part-notes" data-notes-for="${request.id}" data-part-notes="${item.id}"${openNotes.has(item.id) ? " open" : ""}>
+          <summary>${note.trim() ? "Editează observația" : "Adaugă observație"}</summary>
+          <textarea rows="1" maxlength="400" data-note-id="${item.id}" aria-label="Observații — ${name}" placeholder="Observații pentru piesă…">
 ${escapeHtml(note)}</textarea>
-        <button class="sd-button sd-note-save" type="button" data-save-note="${item.id}"${draft === undefined || readOnly ? " hidden" : ""}${pendingWrites.has(`note:${item.id}`) ? " disabled" : ""}>Salvează observația</button>`;
-      const notes = mobile.matches
-        ? `<details class="sd-part-notes" data-notes-for="${request.id}" data-part-notes="${item.id}"${openNotes.has(item.id) ? " open" : ""}>
-            <summary>${request.status === "closed" ? "Observație" : note.trim() ? "Editează observația" : "Adaugă observație"}</summary>
-            ${notesInput}
-          </details>`
-        : notesInput;
+          <button class="sd-button sd-note-save" type="button" data-save-note="${item.id}"${draft === undefined ? " hidden" : ""}${pendingWrites.has(`note:${item.id}`) ? " disabled" : ""}>Salvează observația</button>
+        </details>`;
       return `<article class="sd-part" data-part="${item.id}">
         <div class="sd-part-head">
           <div class="sd-part-title">
             <strong>${name}</strong>
-            <button class="sd-button sd-part-share" type="button" data-share-part="${item.id}" aria-haspopup="dialog" aria-controls="photo-dialog" aria-label="Fotografii prin WhatsApp — ${name}">WhatsApp</button>
+            ${partShareLayout.matches ? `<button class="sd-button sd-part-share" type="button" data-share-part="${item.id}" aria-haspopup="dialog" aria-controls="photo-dialog" aria-label="Fotografii prin WhatsApp — ${name}">WhatsApp</button>` : ""}
           </div>
           <div class="sd-part-controls" role="group" aria-label="Status piesă — ${name}">
             <span class="sd-part-state sd-muted">${item.status === "unchecked" ? partLabels.unchecked : ""}</span>
             ${toggles}
           </div>
         </div>
-        ${notes}
+        ${savedNote}
+        ${editor}
       </article>`;
     }).join("");
 
-    restoringFocus = true;
-    detail.innerHTML = `
+    /* Antetul compact aliniază ID-ul și statusul cu butonul de revenire. */
+    const identity = `<p class="sd-detail-id">SD-${request.id}</p>`;
+    const title = `<h2>${escapeHtml(request.vehicle)}</h2>`;
+    const status = statusMarkup(request.status);
+    const action = workflowAction(request, verified);
+    const shareRequest = partShareLayout.matches ? "" :
+      '<button class="sd-button sd-request-share" type="button" data-share-request aria-haspopup="dialog" aria-controls="whatsapp-dialog" aria-label="Solicitare prin WhatsApp">WhatsApp</button>';
+    const header = mobile.matches ? `
+      <header class="sd-detail-head sd-compact-head">
+        <div class="sd-compact-identity">${identity}${status}</div>
+        ${title}
+        ${mobileVehicleMarkup(request)}
+        ${shareRequest ? `<div class="sd-compact-actions">${action}${shareRequest}</div>` : action}
+      </header>` : `
       <header class="sd-detail-head">
-        <div><p class="sd-detail-id">SD-${request.id}</p><h2>${escapeHtml(request.vehicle)}</h2></div>
-        <div class="sd-workflow-actions">${statusMarkup(request.status)}${workflowAction(request, verified)}</div>
+        <div>${identity}${title}</div>
+        <div class="sd-workflow-actions">${status}${action}${shareRequest}</div>
       </header>
-      ${mobile.matches ? mobileVehicleMarkup(request) : `<dl class="sd-vehicle">
+      <dl class="sd-vehicle">
         <div><dt>VIN</dt><dd class="sd-vin">${escapeHtml(request.vin || "—")}</dd></div>
         <div><dt>An fabricație</dt><dd>${escapeHtml(request.year ?? "—")}</dd></div>
         <div><dt>Motorizare</dt><dd>${escapeHtml(request.engine || "—")}</dd></div>
         <div><dt>Responsabil</dt><dd>${escapeHtml(request.colleague || "Nealocat")}</dd>
           ${request.claimedAt ? `<dd class="sd-muted">Preluată la ${timeMarkup(request.claimedAt)}</dd>` : ""}</div>
-      </dl>`}
-      ${!mobile.matches || request.observations ? `<section class="sd-detail-section">
-        <h3>Observații generale</h3>
-        <p class="sd-observations">${escapeHtml(request.observations || "—")}</p>
+      </dl>`;
+    restoringFocus = true;
+    detail.innerHTML = `
+      ${header}
+      ${request.status === "checked" && !canFinalize ? `<section class="sd-detail-section sd-handoff" tabindex="-1" aria-labelledby="handoff-title" aria-describedby="handoff-description">
+        <div>
+          <h3 id="handoff-title">Verificare finalizată</h3>
+          <p id="handoff-description">Biroul va prelua solicitarea de aici.</p>
+        </div>
+        <button class="sd-button" type="button" data-return-to-register>Înapoi la solicitări</button>
       </section>` : ""}
-      <section class="sd-detail-section">
+      ${!mobile.matches || request.observations ? `<section class="sd-detail-section sd-general-notes">
+        <h3>Observații generale</h3>
+        <p class="sd-observations">${observationMarkup(request.observations || "—")}</p>
+      </section>` : ""}
+      <section class="sd-detail-section sd-parts-section">
         <div class="sd-parts-summary">
           <h3>Piese solicitate</h3>
           <span class="sd-muted" data-verified-count role="status">${verified} / ${request.parts.length} verificate</span>
         </div>
+        <progress class="sd-parts-progress" aria-label="Piese verificate" value="${verified}" max="${request.parts.length || 1}"></progress>
         <div class="sd-parts">${parts}</div>
       </section>
       <section class="sd-detail-section">
-        ${mobile.matches
-          ? `<details class="sd-mobile-timeline" data-timeline-for="${request.id}"${timelineWasOpen ? " open" : ""}><summary>Cronologie</summary>${timeline}</details>`
-          : `<h3>Cronologie</h3>${timeline}`}
+        <details class="sd-timeline-section" data-timeline-for="${request.id}"${timelineWasOpen ? " open" : ""}>
+          <summary>Cronologie</summary>
+          ${timeline}
+        </details>
       </section>`;
     if (focused) {
       const field = detail.querySelector(`textarea[data-note-id="${focused.dataset.noteId}"]`);
@@ -362,30 +450,88 @@ ${escapeHtml(note)}</textarea>
       }
     }
     restoringFocus = false;
-    syncPhotoDialog(request);
+    syncShareDialogs(request);
     updateTimers();
   }
 
-  /* Mesajul folosește rezultatul curent al piesei și se actualizează la recitirea dosarului. */
-  function syncPhotoDialog(request) {
+  /* Datele vehiculului apar în ambele mesaje numai dacă sunt disponibile. */
+  function whatsappVehicleLines(request) {
+    return [
+      `Solicitare SD-${request.id}`,
+      `Vehicul: ${request.vehicle}`,
+      request.year && `An fabricație: ${request.year}`,
+      request.engine && `Motorizare: ${request.engine}`,
+      request.vin && `VIN: ${request.vin}`,
+    ].filter(Boolean);
+  }
+
+  /* Linkul fără număr lasă alegerea destinatarului în WhatsApp. */
+  whatsappLink.addEventListener("click", () => {
+    const url = new URL("https://wa.me/");
+    url.searchParams.set("text", whatsappText.value);
+    whatsappLink.href = url.href;
+  });
+
+  function openWhatsAppDialog(request) {
+    whatsappSession = { requestId: request.id };
+    const parts = request.parts.map((item) =>
+      `• ${item.name}${item.notes.trim() ? `\n  Observații: ${item.notes}` : ""}`);
+    whatsappText.value = [
+      whatsappVehicleLines(request).join("\n"),
+      ["Piese solicitate", ...parts].join("\n"),
+      request.observations?.trim() && `Observații generale:\n${request.observations}`,
+    ].filter(Boolean).join("\n\n");
+    whatsappLink.href = "https://wa.me/";
+    whatsappFeedback.textContent = "";
+    whatsappDialog.showModal();
+  }
+
+  byId("close-whatsapp").addEventListener("click", () => whatsappDialog.close());
+  whatsappDialog.addEventListener("close", () => {
+    if (whatsappDialog.open) return;
+    const previous = whatsappSession;
+    whatsappSession = undefined;
+    whatsappText.value = "";
+    whatsappLink.href = "https://wa.me/";
+    if (document.activeElement === document.body && previous?.requestId === selectedId) {
+      detail.querySelector("[data-share-request]")?.focus({ preventScroll: true });
+    }
+  });
+
+  /* Recitirea păstrează textul editat și închide dialoguri ale altor dosare. */
+  function syncShareDialogs(request) {
+    const visible = request && (!mobile.matches || mobileDetailOpen);
+    if (whatsappDialog.open && (!visible || whatsappSession.requestId !== request.id)) whatsappDialog.close();
     if (!photoDialog.open) return;
     const item = request?.id === photoSession.requestId
       ? request.parts.find((piece) => piece.id === photoSession.partId) : null;
-    if (!item || (mobile.matches && !mobileDetailOpen)) {
+    if (!item || !visible) {
       closeLiveCamera();
       photoDialog.close();
       return;
     }
-    const text = [
-      `Solicitare SD-${request.id}`,
-      `Vehicul: ${request.vehicle}`,
-      `An fabricație: ${request.year ?? "nespecificat"}`,
-      `Motorizare: ${request.engine || "nespecificată"}`,
+    const suffix = photoPrice.checked ? priceSuffix : "";
+    const message = [
+      ...whatsappVehicleLines(request),
       `Piesă: ${item.name}`,
       `Rezultat: ${partLabels[item.status]}`,
-    ].join("\n");
-    if (photoText.value !== text) photoText.value = text;
+      item.notes.trim() && `Observații piesă: ${item.notes}`,
+    ].filter(Boolean).join("\n").replace(/\r\n?/g, "\n");
+    if (message !== photoSession.defaultMessage && photoText.value === photoSession.defaultMessage + suffix) {
+      photoText.value = message + suffix;
+    }
+    photoSession.defaultMessage = message;
   }
+
+  /* Bifa adaugă sau scoate cererea de preț din textul deja editat. */
+  photoPrice.addEventListener("change", () => {
+    if (photoPrice.checked) {
+      photoText.value += priceSuffix;
+    } else {
+      const start = photoText.value.lastIndexOf(priceSuffix);
+      if (start !== -1) photoText.setRangeText("", start, start + priceSuffix.length, "preserve");
+    }
+  });
 
   /* Selecția aparține dialogului, iar câmpurile native se pot refolosi pentru fiecare adăugare. */
   function updatePhotoSelection() {
@@ -492,7 +638,7 @@ ${escapeHtml(note)}</textarea>
 
   function openPhotoDialog(request, partId) {
     resetPhotoForm();
-    photoSession = { requestId: request.id, partId, sharing: false, photos: [] };
+    photoSession = { requestId: request.id, partId, sharing: false, photos: [], defaultMessage: "" };
     photoSources.hidden = !supportsPhotoShare();
     photoShare.hidden = photoSources.hidden;
     openPhotoCamera.hidden = typeof navigator.mediaDevices?.getUserMedia !== "function";
@@ -501,7 +647,7 @@ ${escapeHtml(note)}</textarea>
       : "Alege WhatsApp din meniul de partajare al dispozitivului.";
     updatePhotoSelection();
     photoDialog.showModal();
-    syncPhotoDialog(request);
+    syncShareDialogs(request);
   }
 
   for (const [buttonId, input] of [["pick-camera", photoCamera], ["pick-gallery", photoGallery]]) {
@@ -759,19 +905,28 @@ ${escapeHtml(note)}</textarea>
     updateCameraControls();
   });
 
-  /* Coordonatele se raportează la imaginea afișată, fără benzile negre. */
+  /* Decuparea centrală reproduce object-fit: cover în pixelii fluxului video. */
+  function cameraFraming() {
+    const { videoWidth, videoHeight } = cameraVideo;
+    const rect = cameraVideo.getBoundingClientRect();
+    if (!videoWidth || !videoHeight || !rect.width || !rect.height) return;
+    const scale = Math.max(rect.width / videoWidth, rect.height / videoHeight);
+    const width = Math.min(videoWidth, rect.width / scale);
+    const height = Math.min(videoHeight, rect.height / scale);
+    return { rect, videoWidth, videoHeight, width, height, left: (videoWidth - width) / 2, top: (videoHeight - height) / 2 };
+  }
+
+  /* Focalizarea folosește poziția din flux, inclusiv după decuparea previzualizării. */
   cameraVideo.addEventListener("click", async (event) => {
     const session = cameraSession;
     const track = cameraVideo.srcObject?.getVideoTracks()[0];
-    const { videoWidth, videoHeight } = cameraVideo;
-    if (!track || !session?.ready || !session.tapMode || session.tuning || session.capturing || !videoWidth || !videoHeight) return;
-    const rect = cameraVideo.getBoundingClientRect();
-    const scale = Math.min(rect.width / videoWidth, rect.height / videoHeight);
-    const width = videoWidth * scale;
-    const height = videoHeight * scale;
+    if (!track || !session?.ready || !session.tapMode || session.tuning || session.capturing) return;
+    const frame = cameraFraming();
+    if (!frame) return;
+    const { rect, videoWidth, videoHeight, width, height, left, top } = frame;
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    const point = { x: (x - (rect.width - width) / 2) / width, y: (y - (rect.height - height) / 2) / height };
+    const point = { x: (left + x * width / rect.width) / videoWidth, y: (top + y * height / rect.height) / videoHeight };
     if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return;
 
     session.tuning = true;
@@ -805,11 +960,13 @@ ${escapeHtml(note)}</textarea>
     }
   });
 
-  /* Salvăm întregul cadru JPEG, fără mărire și cu o singură codare la un moment dat. */
+  /* Captura JPEG folosește decuparea vizibilă, fără mărire artificială. */
   shutter.addEventListener("click", async () => {
     const session = cameraSession;
-    const { videoWidth: width, videoHeight: height } = cameraVideo;
-    if (!session?.ready || session.capturing || session.tuning || !width || !height || cameraVideo.readyState < 2) return;
+    if (!session?.ready || session.capturing || session.tuning || cameraVideo.readyState < 2) return;
+    const frame = cameraFraming();
+    if (!frame) return;
+    const { width, height, left, top } = frame;
     session.capturing = true;
     updateCameraControls();
     const canvas = session.canvas;
@@ -817,7 +974,9 @@ ${escapeHtml(note)}</textarea>
       const scale = Math.min(1, 1920 / Math.max(width, height));
       canvas.width = Math.max(1, Math.round(width * scale));
       canvas.height = Math.max(1, Math.round(height * scale));
-      canvas.getContext("2d", { alpha: false }).drawImage(cameraVideo, 0, 0, canvas.width, canvas.height);
+      canvas.getContext("2d", { alpha: false }).drawImage(
+        cameraVideo, left, top, width, height, 0, 0, canvas.width, canvas.height,
+      );
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
       if (cameraSession !== session || !cameraDialog.open) return;
       if (!blob) throw new Error("Captură indisponibilă");
@@ -867,18 +1026,32 @@ ${escapeHtml(note)}</textarea>
     if (document.hidden && cameraVideo.srcObject) closeLiveCamera();
   });
 
-  /* Copierea păstrează o cale manuală când clipboardul automat este blocat. */
-  byId("copy-photo-text").addEventListener("click", async () => {
-    const session = photoSession;
-    try {
-      await navigator.clipboard.writeText(photoText.value);
-      if (photoDialog.open && photoSession === session) photoFeedback.textContent = "Mesaj copiat.";
-    } catch {
-      if (!photoDialog.open || photoSession !== session) return;
-      photoText.focus();
-      photoText.select();
-      photoFeedback.textContent = "Mesajul este selectat. Copiază-l și lipește-l în WhatsApp.";
+  /* Clipboardul folosește API-ul disponibil, cu selecție manuală la refuz. */
+  async function copyMessage(field, feedback, isCurrent) {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(field.value);
+        if (isCurrent()) feedback.textContent = "Mesaj copiat.";
+        return;
+      } catch { /* Încercăm copierea din câmpul selectat. */ }
     }
+    if (!isCurrent()) return;
+    field.focus();
+    field.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch { /* Selecția rămâne disponibilă pentru copiere manuală. */ }
+    feedback.textContent = copied ? "Mesaj copiat." : "Mesajul este selectat. Copiază-l și lipește-l în WhatsApp.";
+  }
+
+  byId("copy-whatsapp-text").addEventListener("click", () => {
+    const session = whatsappSession;
+    void copyMessage(whatsappText, whatsappFeedback, () => whatsappDialog.open && whatsappSession === session);
+  });
+  byId("copy-photo-text").addEventListener("click", () => {
+    const session = photoSession;
+    void copyMessage(photoText, photoFeedback, () => photoDialog.open && photoSession === session);
   });
 
   /* Clickul pornește meniul nativ. Rezultatul partajării nu schimbă fluxul solicitării. */
@@ -909,14 +1082,30 @@ ${escapeHtml(note)}</textarea>
 
   search.addEventListener("input", renderList);
   filter.addEventListener("change", renderList);
+  /* Comutatoarele și KPI-urile actualizează același registru. */
+  activeView.addEventListener("click", () => {
+    setRegisterView("active");
+    renderList();
+  });
+  archiveView.addEventListener("click", () => {
+    setRegisterView("archive");
+    renderList();
+  });
   for (const kpi of kpis) {
     kpi.addEventListener("click", () => {
-      filter.value = filter.value === kpi.dataset.filter ? "all" : kpi.dataset.filter;
+      const status = kpi.dataset.filter;
+      const pressed = kpi.getAttribute("aria-pressed") === "true";
+      if (status === "closed") {
+        setRegisterView(pressed ? "active" : "archive");
+      } else {
+        setRegisterView("active");
+        filter.value = pressed ? "all" : status;
+      }
       renderList();
     });
   }
 
-  /* Dosarul mobil folosește un pas de istoric și păstrează poziția listei. */
+  /* Navigarea într-un singur panou păstrează poziția listei și istoricul browserului. */
   function showMobileDetail() {
     if (!mobileDetailOpen) {
       listScroll = window.scrollY;
@@ -946,6 +1135,7 @@ ${escapeHtml(note)}</textarea>
     const requestId = history.state?.sdRequest;
     if (mobile.matches && requests.some((request) => request.id === requestId)) {
       selectedId = requestId;
+      setRegisterView(selectedRequest().status === "closed" ? "archive" : "active");
       showMobileDetail();
       void loadTimeline(requestId);
     } else if (mobileDetailOpen) {
@@ -957,6 +1147,7 @@ ${escapeHtml(note)}</textarea>
 
   window.addEventListener("popstate", syncMobileView);
   mobile.addEventListener("change", syncMobileView);
+  partShareLayout.addEventListener("change", renderDetail);
   backToRequests.addEventListener("click", () => history.back());
 
   list.addEventListener("click", (event) => {
@@ -991,13 +1182,32 @@ ${escapeHtml(note)}</textarea>
     if (field.dataset.noteId === partId && noteDrafts.has(partId)) event.preventDefault();
   });
 
-  /* Acțiunea foto este locală. Statusul și observațiile folosesc RPC-urile publicate. */
+  /* Actualizarea cu succes repoziționează focusul sau confirmă mutarea între liste. */
+  async function applyWorkflow(action, id, control) {
+    const saved = await write(action, id, {}, { control });
+    if (!saved || readFailed) return;
+    if (action === "check" && selectedId === id) detail.querySelector(".sd-handoff")?.focus();
+    if (action === "close") showMessage("Solicitarea a fost finalizată și mutată în arhivă.");
+    if (action === "reopen") showMessage("Solicitarea a fost redeschisă și mutată în lista de solicitări active.");
+  }
+
+  /* Redeschiderea se trimite numai după confirmarea explicită a utilizatorului. */
+  reopenDialog.addEventListener("close", () => {
+    const id = reopenRequestId;
+    reopenRequestId = undefined;
+    if (!canFinalize || id == null || reopenDialog.returnValue !== "reopen") return;
+    const control = selectedId === id ? detail.querySelector('[data-action="reopen"]') : null;
+    void applyWorkflow("reopen", id, control);
+  });
+
+  /* Dialogurile WhatsApp sunt locale. Statusul și observațiile folosesc RPC-urile publicate. */
   detail.addEventListener("click", (event) => {
     const request = selectedRequest();
     if (!request) return;
-    const share = event.target.closest("[data-share-part]");
+    const share = event.target.closest("[data-share-request], [data-share-part]");
     if (share && authorized) {
-      openPhotoDialog(request, share.dataset.sharePart);
+      if (share.hasAttribute("data-share-request")) openWhatsAppDialog(request);
+      else openPhotoDialog(request, share.dataset.sharePart);
       return;
     }
     const toggle = event.target.closest("[data-part-status]");
@@ -1012,9 +1222,20 @@ ${escapeHtml(note)}</textarea>
       void saveNote(request, save.dataset.saveNote);
       return;
     }
+    if (event.target.closest("[data-return-to-register]")) {
+      if (mobileDetailOpen) history.back();
+      else (list.querySelector('[aria-pressed="true"]') ?? search).focus();
+      return;
+    }
     const control = event.target.closest("[data-action]");
     const action = { claim: "claim", verify: "check", close: "close" }[control?.dataset.action];
-    if (action) void write(action, request.id, {}, { control });
+    if (action && (action !== "close" || canFinalize)) void applyWorkflow(action, request.id, control);
+    if (control?.dataset.action === "reopen" && canFinalize && request.status === "closed" && !reopenDialog.open) {
+      reopenRequestId = request.id;
+      reopenDialog.returnValue = "";
+      byId("reopen-description").textContent = `Solicitarea SD-${request.id} revine în căutare cu același responsabil și cu rezultatele deja salvate.`;
+      reopenDialog.showModal();
+    }
   });
 
   /* Ciornele observațiilor supraviețuiesc sincronizării și erorilor de salvare. */
@@ -1159,6 +1380,7 @@ ${escapeHtml(note)}</textarea>
           if (readFailed) showMessage();
           readFailed = false;
           const linkedId = resolveRequestLink();
+          if (linkedId) setRegisterView(selectedRequest().status === "closed" ? "archive" : "active");
           renderList({ preserveSelection: true });
           if (linkedId) void openSelectedRequest(linkedId);
           else void loadTimeline(selectedId);
@@ -1237,6 +1459,7 @@ ${escapeHtml(note)}</textarea>
       if (action === "create") formMessage.textContent = message;
       else showMessage(message);
     }
+    return !failure;
   }
 
   function openSelectedRequest(id) {
@@ -1282,6 +1505,7 @@ ${escapeHtml(note)}</textarea>
         p_observatii: values.get("observations").trim() || null,
       }, { control: submit, onSuccess(row) {
         selectedId = String(row.id);
+        setRegisterView("active");
         search.value = "";
         filter.value = "all";
         form.reset();
@@ -1296,6 +1520,7 @@ ${escapeHtml(note)}</textarea>
 
   function stopAccess(message) {
     authorized = false;
+    canFinalize = false;
     loaded = false;
     readFailed = true;
     requests.length = 0;
@@ -1306,6 +1531,7 @@ ${escapeHtml(note)}</textarea>
     pushManager?.disconnect();
     pushManager = undefined;
     if (pushDialog.open) pushDialog.close();
+    if (reopenDialog.open) reopenDialog.close();
     if (channel) {
       void supabaseClient.removeChannel(channel);
       channel = null;
@@ -1333,11 +1559,14 @@ ${escapeHtml(note)}</textarea>
     const { data: profile, error: profileError } = await supabaseClient.from("auth_profiles")
       .select("rol_id,permissions").eq("id", user.id).maybeSingle();
     if (profileError) throw profileError;
-    if (!profile || (Number(profile.rol_id) !== 1 && profile.permissions?.dezmembrari_solicitari !== true)) {
+    const role = Number(profile?.rol_id);
+    if (!profile || (role !== 1 && profile.permissions?.dezmembrari_solicitari !== true)) {
       stopAccess("Contul HUB nu are acces la Solicitări Dezmembrări.");
       return;
     }
     authorized = true;
+    // Aceeași combinație de rol și acces la modul este verificată de RPC.
+    canFinalize = role === 1 || role === 3;
     newRequest.disabled = false;
     pushBell.disabled = false;
     if (window.HubPush?.supported()) {

@@ -29,8 +29,11 @@ Cardul HUB și pagina registrului acceptă Admin (`rol_id = 1`) sau
 `auth_profiles.permissions.dezmembrari_solicitari === true`. Bifa „Solicitări
 Dezmembrări” este disponibilă în Gestionare Useri, independent de bifele de
 captură și gestiune a inventarului. Registrul este comun colegilor autorizați.
-Responsabilul este înregistrat la preluare, iar drepturile de actualizare sunt
-date de permisiunea modulului și de starea dosarului.
+Responsabilul este înregistrat la preluare. Verificarea pieselor și încheierea
+verificării sunt disponibile utilizatorilor cu acces la modul, în stările
+permise de dosar. Din 07.12.2026, RPC-urile de finalizare și redeschidere cer
+Admin (`rol_id = 1`) sau Birou (`rol_id = 3`) cu bifa modulului activă.
+Frontendul local folosește aceeași regulă pentru afișarea acțiunilor.
 Vezi [RLS și RPC](03_SUPABASE.md#solicitări-dezmembrări) și
 [controlul Admin pentru Push](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push).
 

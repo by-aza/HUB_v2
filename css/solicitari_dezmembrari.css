@@ -17,7 +17,6 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  min-width: 1060px;
   background: var(--sd-bg);
   color: var(--sd-text);
   font: 13px/1.45 Inter, "Segoe UI", system-ui, sans-serif;
@@ -75,24 +74,29 @@ button { cursor: pointer; }
 .sd-primary:hover { background: #285757; border-color: var(--sd-cyan); }
 .sd-new-icon { padding-right: 4px; font-size: 16px; }
 .sd-new-short { display: none; }
-.sd-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 14px 0; }
+.sd-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
 .sd-kpi {
   min-height: 82px;
   display: grid;
-  justify-items: start;
-  align-content: center;
-  gap: 3px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
   padding: 11px 16px;
   color: var(--sd-muted);
   font-weight: 650;
+  text-align: left;
 }
+/* Pictogramele preiau culoarea etichetei indicatorului. */
+.sd-kpi-label { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.sd-icon { flex: 0 0 auto; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sd-kpi strong { color: var(--sd-text); font-size: 25px; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .sd-kpi:hover, .sd-kpi[aria-pressed="true"] { border-color: var(--sd-cyan); background: var(--sd-raised); }
 .sd-kpi[data-filter="unclaimed"] strong { color: var(--sd-amber); }
 
 /* Grila cu registru în stânga și detalii în dreapta. */
-.sd-workspace { display: grid; grid-template-columns: minmax(410px, 5fr) minmax(0, 7fr); gap: 14px; align-items: start; }
+.sd-workspace { display: grid; grid-template-columns: minmax(0, 35fr) minmax(0, 65fr); gap: 14px; align-items: start; }
 .sd-register, .sd-detail { min-width: 0; }
+.sd-request, .sd-detail { overflow-wrap: anywhere; }
 .sd-section-head, .sd-detail-head, .sd-part-head {
   display: flex;
   align-items: center;
@@ -104,7 +108,11 @@ button { cursor: pointer; }
 .sd-muted { color: var(--sd-muted); }
 
 /* Filtrele și câmpurile formularului. */
+.sd-register-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 16px 10px; }
+.sd-register-views .sd-button[aria-pressed="true"] { color: var(--sd-cyan); border-color: #347373; background: #203237; }
 .sd-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 145px; gap: 10px; padding: 0 16px 14px; }
+.sd-toolbar:has(#request-filter-field[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.sd-field[hidden] { display: none; }
 .sd-field { display: grid; align-content: start; gap: 5px; min-width: 0; }
 .sd-field > span, .sd-vehicle dt { color: var(--sd-muted); font-size: 11px; font-weight: 700; }
 .sd-field input, .sd-field select, .sd-field textarea, .sd-part textarea {
@@ -138,7 +146,7 @@ textarea { resize: vertical; }
 .sd-request:focus-visible { outline-offset: -3px; }
 .sd-request-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .sd-vehicle-name { font-size: 14px; font-weight: 750; }
-.sd-request-parts { color: #c9d1db; }
+.sd-request-parts { color: #c9d1db; font-size: 14px; font-weight: 400; }
 .sd-request-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; color: var(--sd-muted); font-size: 11px; }
 .sd-vin, .sd-elapsed { font-variant-numeric: tabular-nums; font-family: "JetBrains Mono", Consolas, monospace; }
 .sd-elapsed { white-space: nowrap; font-size: 12px; font-weight: 700; }
@@ -169,8 +177,15 @@ textarea { resize: vertical; }
 .sd-vehicle dd { margin-top: 3px; overflow-wrap: anywhere; font-weight: 650; }
 .sd-detail-section { margin-top: 16px; }
 .sd-detail-section > h3 { margin-bottom: 8px; }
+/* Confirmarea verificării și revenirea la registru sunt vizibile lângă antet. */
+.sd-handoff { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 12px; border: 1px solid #347373; border-radius: 8px; background: #203237; }
+.sd-handoff h3 { color: var(--sd-text); }
+.sd-handoff p { margin-top: 2px; color: var(--sd-muted); }
 /* Observațiile solicitării păstrează rândurile introduse în formular. */
+.sd-general-notes { padding: 10px 12px; border: 1px solid var(--sd-line); border-inline-start: 3px solid #347373; border-radius: 8px; background: var(--sd-control); }
 .sd-observations { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sd-observations a { color: var(--sd-cyan); text-underline-offset: .15em; }
+.sd-saved-note { padding: 5px 0; color: #c9d1db; }
 .sd-parts { display: grid; gap: 7px; }
 .sd-part { border: 1px solid var(--sd-line); border-radius: 8px; padding: 8px 10px; }
 .sd-part-head { margin-bottom: 5px; }
@@ -182,7 +197,13 @@ textarea { resize: vertical; }
 
 /* Acțiunea curentă, progresul și butoanele compacte de verificare. */
 .sd-workflow-actions, .sd-part-controls { display: flex; align-items: center; gap: 7px; }
+.sd-workflow-actions { flex-wrap: wrap; justify-content: flex-end; }
 .sd-parts-summary { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+/* Bara arată câte piese au fost marcate Găsită sau Lipsă. */
+.sd-parts-progress { display: block; width: 100%; height: 7px; margin-bottom: 10px; border: 0; border-radius: 8px; overflow: hidden; appearance: none; background: var(--sd-control); accent-color: var(--sd-cyan); }
+.sd-parts-progress::-webkit-progress-bar { background: var(--sd-control); }
+.sd-parts-progress::-webkit-progress-value { background: var(--sd-cyan); }
+.sd-parts-progress::-moz-progress-bar { background: var(--sd-cyan); }
 .sd-part-controls { flex-shrink: 0; }
 .sd-part-state { font-size: 11px; }
 .sd-part-toggle {
@@ -195,6 +216,7 @@ textarea { resize: vertical; }
   font-size: 11px;
   font-weight: 700;
 }
+.sd-part-toggle span { margin-inline-end: 2px; font-size: 1.1em; line-height: 1; }
 .sd-part-toggle:not(:disabled):hover { border-color: var(--sd-muted); }
 .sd-part-toggle[aria-pressed="true"][data-part-status="found"] { color: var(--sd-green); background: #193b37; border-color: #34705e; }
 .sd-part-toggle[aria-pressed="true"][data-part-status="missing"] { color: var(--sd-red); background: #42272f; border-color: #76434c; }
@@ -202,7 +224,12 @@ textarea { resize: vertical; }
 .sd-part-toggle:disabled:not([aria-pressed="true"]), .sd-button:disabled { opacity: .55; }
 .sd-button:disabled:hover { border-color: #347373; background: #204546; }
 
-/* Cronologia acțiunilor efectuate asupra solicitării. */
+/* Cronologia și editorul de observații se deschid din antetele lor. */
+.sd-timeline-section { padding: 0 10px; border: 1px solid var(--sd-line); border-radius: 8px; }
+.sd-timeline-section summary, .sd-part-notes summary { padding: 8px 0; cursor: pointer; font-weight: 700; }
+.sd-timeline-section[open] { padding-bottom: 10px; }
+.sd-part-notes summary { color: var(--sd-muted); }
+.sd-part-notes textarea { display: block; }
 .sd-timeline { display: grid; gap: 7px; margin: 0; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--sd-line); }
 .sd-timeline li { position: relative; }
 .sd-timeline li::before { content: ""; position: absolute; left: -16px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--sd-cyan); }
@@ -217,11 +244,20 @@ textarea { resize: vertical; }
 .sd-full { grid-column: 1 / -1; }
 .sd-dialog-actions { margin-top: 14px; display: flex; justify-content: end; gap: 8px; }
 
+/* Acțiunea WhatsApp din antet și linkul din dialog folosesc stilul butoanelor HUB. */
+.sd-compact-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.sd-request-share { color: var(--sd-green); }
+.sd-whatsapp-actions { flex-wrap: wrap; }
+.sd-whatsapp-actions a { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+
 /* Sursele foto și butoanele dialogului se așază pe mai multe rânduri la nevoie. */
 .sd-photo-sources, .sd-photo-actions { flex-wrap: wrap; }
 .sd-photo-sources { display: flex; gap: 8px; margin-bottom: 10px; }
 .sd-photo-sources[hidden] { display: none; }
 .sd-photo-sources p { flex-basis: 100%; }
+/* Eticheta completă a bifei este o țintă tactilă. */
+.sd-price-option { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.sd-price-option input { width: 18px; height: 18px; margin: 0; accent-color: var(--sd-cyan); }
 
 /* Miniaturile mici au propriul scroll când selecția ocupă mai multe rânduri. */
 .sd-photo-previews {
@@ -265,30 +301,32 @@ textarea { resize: vertical; }
 .sd-photo-remove span { width: 24px; border-radius: 50%; background: var(--sd-control); font: 700 18px/24px system-ui, sans-serif; }
 .sd-photo-remove:hover span { background: var(--sd-raised); }
 
-/* Camera live umple dialogul, cu o zonă separată pentru cadrul complet. */
+/* Camera folosește viewportul dinamic și păstrează controalele în afara cadrului. */
 .sd-camera-dialog {
   position: fixed;
   inset: 0;
-  width: min(760px, calc(100% - 24px));
-  height: min(720px, calc(100% - 24px));
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
   max-width: none;
   max-height: none;
+  margin: 0;
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 12px;
+  border-radius: 0;
   background: #08090b;
   color: var(--sd-text);
 }
 .sd-camera-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .sd-camera-dialog::backdrop { background: rgba(5, 8, 14, .82); }
-.sd-camera-view { position: relative; min-height: 0; }
+.sd-camera-view { position: relative; min-height: 0; overflow: hidden; }
 .sd-camera-view video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   object-position: center;
 }
 .sd-camera-view video[data-tap-focus] { cursor: crosshair; }
@@ -297,7 +335,7 @@ textarea { resize: vertical; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: max(10px, env(safe-area-inset-top)) 12px 10px;
+  padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
   background: linear-gradient(rgba(0, 0, 0, .8), transparent);
 }
 .sd-camera-header h2 { font-size: 16px; }
@@ -336,12 +374,15 @@ textarea { resize: vertical; }
 /* Miniaturile rulabile și controalele mari rămân la îndemână și în peisaj. */
 .sd-camera-controls {
   display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
   justify-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+  padding: 6px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   background: linear-gradient(transparent, rgba(0, 0, 0, .85) 45%);
 }
+.sd-camera-zoom, .sd-camera-previews { grid-column: 1 / -1; }
 /* Cursorul de zoom are o zonă tactilă de 44 px și încape pe telefoane înguste. */
 .sd-camera-zoom {
   display: grid;
@@ -384,10 +425,12 @@ textarea { resize: vertical; }
 }
 .sd-camera-confirm:not(:disabled):hover { background: #4ade80; }
 
-/* În peisaj, declanșatorul și confirmarea împart rândul pentru a lăsa loc cadrului. */
-@media (max-height: 480px) and (orientation: landscape) {
-  .sd-camera-controls { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
-  .sd-camera-zoom, .sd-camera-previews { grid-column: 1 / -1; }
+/* În peisaj, zoomul și miniaturile încap lângă acțiuni pentru un cadru mai înalt. */
+@media (min-width: 600px) and (max-height: 480px) and (orientation: landscape) {
+  .sd-camera-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto minmax(144px, auto); }
+  .sd-camera-zoom, .sd-camera-previews { grid-column: auto; }
+  .sd-camera-shutter { grid-column: 3; grid-row: 1; }
+  .sd-camera-confirm { grid-column: 4; grid-row: 1; }
 }
 
 /* Mesajele apar doar când încărcarea sau o acțiune cere atenție. */
@@ -399,10 +442,64 @@ textarea { resize: vertical; }
 /* Acțiunile din lista mobilă nu ocupă spațiu în grila desktop. */
 .sd-mobile-back, .sd-quick-claim { display: none; }
 
-@media (max-width: 767.98px) {
+/* Sub 1100 px, registrul și dosarul folosesc pe rând întreaga lățime. */
+@media (max-width: 1099.98px) {
   .sd-mobile-detail-open .sd-feedback { margin: 6px 8px 0; }
+  .sd-workspace { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .sd-request-list { max-height: none; overflow: visible; }
+  .sd-detail { display: none; }
+  .sd-mobile-detail-open .sd-header,
+  .sd-mobile-detail-open .sd-kpis,
+  .sd-mobile-detail-open .sd-register { display: none; }
+  .sd-mobile-detail-open .sd-detail {
+    --sd-detail-top: 16px;
+    --sd-detail-start: 16px;
+    position: relative;
+    display: block;
+  }
+  /* Revenirea, ID-ul și statusul împart primul rând al dosarului. */
+  .sd-mobile-back {
+    position: absolute;
+    inset-block-start: var(--sd-detail-top);
+    inset-inline-start: var(--sd-detail-start);
+    display: grid;
+    place-items: center;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    font-size: 20px;
+  }
+  .sd-compact-identity {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+    padding-inline-start: 54px;
+  }
+  #request-detail-content > .sd-empty { min-height: 44px; padding-inline-start: 54px; }
+  /* Vehiculul și datele tehnice folosesc toată lățimea sub rândul de navigare. */
+  .sd-compact-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--sd-line);
+  }
+  .sd-compact-head h2 { line-height: 1.25; }
+  .sd-compact-head > .sd-button { justify-self: start; min-height: 44px; margin-top: 2px; padding-block: 6px; }
+  .sd-vehicle-lines {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    color: var(--sd-muted);
+    font-size: 12px;
+  }
+  .sd-vehicle-lines p { min-width: 0; }
+}
+
+@media (max-width: 767.98px) {
   /* Antet pe un rând, cu trei indicatori și scroll unic al documentului. */
-  body { min-width: 0; }
   .sd-shell { padding: 6px 6px 12px; }
   .sd-header { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; padding: 3px 6px; }
   .sd-header h1 { font-size: 15px; line-height: 1.15; }
@@ -413,8 +510,9 @@ textarea { resize: vertical; }
   .sd-new-short { display: inline; }
   .sd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 5px 0; }
   .sd-kpi { min-height: 44px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 4px 6px; font-size: 11px; }
+  .sd-kpi-label { gap: 3px; }
+  .sd-kpi .sd-icon { width: 13px; height: 13px; }
   .sd-kpi strong { font-size: 16px; }
-  .sd-workspace { grid-template-columns: minmax(0, 1fr); gap: 0; }
   /* Etichetele rămân disponibile cititoarelor de ecran. */
   .sd-section-head, .sd-toolbar .sd-field > span {
     position: absolute;
@@ -425,6 +523,7 @@ textarea { resize: vertical; }
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  .sd-register-views { padding: 5px 6px 0; }
   .sd-toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 7.5rem); gap: 5px; padding: 5px 6px; }
   .sd-field input, .sd-field select, .sd-field textarea, .sd-part textarea {
     font-size: 16px;
@@ -432,11 +531,10 @@ textarea { resize: vertical; }
   }
 
   /* Cardurile folosesc toată lățimea, cu preluare rapidă separată de deschidere. */
-  .sd-request-list { max-height: none; overflow: visible; }
-  .sd-request { gap: 2px; padding: 6px 8px; overflow-wrap: anywhere; }
+  .sd-request { gap: 2px; padding: 6px 8px; }
   .sd-request-line { gap: 6px; }
   .sd-vehicle-name { font-size: 13px; }
-  .sd-request-parts { font-size: 12px; }
+  .sd-request-parts { font-size: 13px; }
   .sd-request-meta { gap: 2px 6px; min-width: 0; }
   .sd-created-label, .sd-unassigned { display: none; }
   .sd-elapsed { flex-shrink: 0; }
@@ -445,26 +543,21 @@ textarea { resize: vertical; }
   .sd-quick-claim { display: block; position: absolute; right: 8px; bottom: 6px; width: 60px; padding: 0 4px; }
 
   /* Dosarul ocupă ecranul fără panouri suprapuse sau scroll orizontal. */
-  .sd-detail { display: none; }
-  .sd-mobile-detail-open .sd-header,
-  .sd-mobile-detail-open .sd-kpis,
-  .sd-mobile-detail-open .sd-register { display: none; }
   .sd-mobile-detail-open .sd-shell { padding: 0; }
   .sd-mobile-detail-open .sd-detail {
-    display: block;
+    --sd-detail-top: max(8px, env(safe-area-inset-top));
+    --sd-detail-start: max(10px, env(safe-area-inset-left));
     min-height: 100vh;
     min-height: 100dvh;
-    padding: 8px 10px max(16px, env(safe-area-inset-bottom));
+    padding: var(--sd-detail-top) max(10px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) var(--sd-detail-start);
     border: 0;
     border-radius: 0;
-    overflow-wrap: anywhere;
   }
-  .sd-mobile-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 5px; }
-  .sd-detail-head { align-items: flex-start; flex-direction: column; gap: 4px; }
   .sd-detail-head h2 { font-size: 18px; }
-  .sd-workflow-actions { flex-wrap: wrap; }
-  .sd-vehicle-lines { margin-top: 6px; color: var(--sd-muted); font-size: 12px; }
+  .sd-compact-head > .sd-button { justify-self: stretch; }
+  /* Delimitarea pieselor rămâne vizibilă când există observații generale. */
   .sd-detail-section { margin-top: 8px; }
+  .sd-general-notes + .sd-parts-section { padding-top: 8px; border-top: 1px solid var(--sd-line); }
   .sd-detail-section > h3, .sd-parts-summary { margin-bottom: 4px; }
   .sd-parts { gap: 5px; }
   .sd-part { padding: 5px 7px; }
@@ -475,20 +568,37 @@ textarea { resize: vertical; }
   .sd-parts-summary { flex-wrap: wrap; gap: 3px 8px; }
   /* Numele lung se rupe pe rânduri, cu spațiu rezervat pentru butonul WhatsApp. */
   .sd-part-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .sd-part-title strong { font-size: 18px; font-weight: 400; }
   .sd-part-share { min-height: 44px; }
-  .sd-mobile-timeline summary, .sd-part-notes summary {
+  .sd-timeline-section summary, .sd-part-notes summary {
     min-height: 44px;
     padding: 12px 0;
     cursor: pointer;
     font-weight: 700;
   }
-  .sd-part-notes summary { color: var(--sd-muted); }
-  .sd-part-notes textarea { display: block; }
 
-  /* Dialogul nativ rămâne scrollabil când tastatura ocupă ecranul. */
-  .sd-dialog { width: calc(100% - 16px); max-width: 500px; max-height: calc(100% - 16px); padding: 12px; }
   .sd-form-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+
+/* Dialogurile centrate se derulează în interior pe ecrane înguste sau joase. */
+@media (max-width: 767.98px), (max-height: 480px) {
+  .sd-dialog {
+    --sd-dialog-top: max(8px, env(safe-area-inset-top));
+    --sd-dialog-bottom: max(8px, env(safe-area-inset-bottom));
+    --sd-dialog-left: max(8px, env(safe-area-inset-left));
+    --sd-dialog-right: max(8px, env(safe-area-inset-right));
+    position: fixed;
+    inset: var(--sd-dialog-top) var(--sd-dialog-right) var(--sd-dialog-bottom) var(--sd-dialog-left);
+    width: 500px;
+    height: fit-content;
+    max-width: calc(100% - var(--sd-dialog-left) - var(--sd-dialog-right));
+    max-height: calc(100dvh - var(--sd-dialog-top) - var(--sd-dialog-bottom));
+    margin: auto;
+    padding: 12px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+  }
   .sd-dialog-actions { flex-wrap: wrap; }
-  /* Camera urmează spațiul vizibil al telefonului, inclusiv bara dinamică a browserului. */
-  .sd-camera-dialog { width: 100%; height: 100%; height: 100dvh; margin: 0; border-radius: 0; }
+  .sd-dialog .sd-button { max-width: 100%; min-height: 44px; }
 }

@@ -28,6 +28,16 @@ Actorul și timpul sunt stabilite pe server.
 | `dezmembrari_solicitari_update_part` | Actualizează statusul și/sau observația unei piese din dosar și consemnează modificarea în `part_updated`. |
 | `dezmembrari_solicitari_check` | Încheie căutarea și consemnează `checked`. |
 | `dezmembrari_solicitari_close` | Finalizează dosarul verificat și consemnează `closed`. |
+| `dezmembrari_solicitari_reopen` | Readuce dosarul finalizat în `searching`, golește `checked_at` și `closed_at`, păstrează valorile anterioare în detaliile evenimentului `reopened` și consemnează actorul și momentul. |
+
+**07.12.2026, Supabase Production.** Migrarea
+[`20261207191419_dezmembrari_solicitari_office_workflow.sql`](../supabase/migrations/20261207191419_dezmembrari_solicitari_office_workflow.sql)
+este înregistrată sub versiunea `20261207191419`. Verificarea read-only a
+confirmat echivalența SQL-ului înregistrat cu fișierul local, prezența RPC-ului
+de redeschidere și existența celor 4 solicitări, 4 piese și 25 de evenimente
+raportate după aplicare. Migrarea extinde lista de acțiuni din cronologie și
+actualizează [autorizarea RPC](04_ROLURI_SI_ACCES.md#acces-la-solicitări-dezmembrări).
+Condiția de status pentru redeschidere se verifică după blocarea rândului.
 
 Migrarea adaugă cele trei tabele în publicația `supabase_realtime`.
 Pagina ascultă `postgres_changes` pentru toate trei și recitește lista și

@@ -27,6 +27,17 @@ Confirmările de test LAB/producție datate din corp sunt dovezi istorice distin
 | Timeout sesiune | `js/session-timeout.js` | logout după 30 minute pentru non-Admin | `auth_profiles` S; Supabase Auth sign-out |
 | Audit comun | `js/audit.js` | expune `addAuditLog` | `audit_logs` I |
 
+În checkout-ul local din 07.12.2026, tema de Crăciun se încarcă exclusiv în
+[pagina de login](../modules/admin/login.html). Peisajul este SVG inline.
+Comutatorul salvează preferința în `localStorage` sub cheia
+`hub.login.christmasTheme`. În lipsa unei preferințe, tema pornește în
+decembrie, după data dispozitivului. Dezactivarea restabilește stilul de bază,
+iar `prefers-reduced-motion` păstrează scena statică.
+
+Modalul „Actualizări Sistem” citește intrările manuale din `SYSTEM_UPDATES`
+în [index.html](../index.html). Intrarea 7, „Modul nou — Solicitări Dezmembrări”,
+este datată 07.12.2026. Intrarea anterioară și indicatorul de noutăți sunt păstrate.
+
 Dashboardul nu este un backend intermediar: el interoghează direct Supabase.
 Centrul de Alerte, Detailing și Constatări rămân live, cu citirile și actualizarea
 periodică/Realtime existente. Cardurile inferioare din Birou & Financiar și
@@ -376,8 +387,13 @@ Registrul operațional are propria pagină,
 [solicitari_dezmembrari.html](../modules/stocuri/solicitari_dezmembrari.html),
 cu [JS](../js/solicitari_dezmembrari.js) și [CSS](../css/solicitari_dezmembrari.css)
 dedicate. Din Centrul de Alerte al HUB se intră prin cardul cu contoarele
-„Nepreluate” și „În căutare”. Pagina are listă cu căutare și filtre, dosar cu
-piese și cronologie, dialog foto pe piesă și preferințe Push pe dispozitiv.
+„Nepreluate” și „În căutare”. În checkout-ul local din 07.12.2026, registrul
+afișează implicit solicitările active. Indicatorii filtrează după status,
+iar arhiva are căutare separată. Pe ecrane late se afișează lista și dosarul
+în proporție de aproximativ 35/65. Sub 1100 px, lista și dosarul se afișează
+pe rând. Dosarul prezintă distinct observațiile generale, linkurile HTTP(S)
+din observații, progresul verificării pieselor și cronologia restrânsă
+implicit. Preferințele Push rămân disponibile pe dispozitiv.
 Registrul are propriul model de date, separat de inventarul de la §7.1–7.2.
 Consultă [fluxul](05_FLUXURI_PRINCIPALE.md#solicitări-dezmembrări),
 [accesul](04_ROLURI_SI_ACCES.md#acces-la-solicitări-dezmembrări) și

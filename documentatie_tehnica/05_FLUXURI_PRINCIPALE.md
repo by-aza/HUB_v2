@@ -24,6 +24,9 @@ Pasajele Dashboard din arhiva de mai jos păstrează fluxul anterior.
 
 ## Solicitări Dezmembrări
 
+Fluxul de mai jos descrie frontendul local din `feature-responsive` din
+07.12.2026. [Stadiul validării](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare).
+
 1. Colegul creează o solicitare cu vehicul și cel puțin o piesă. VIN-ul, anul,
    motorizarea și observațiile generale sunt opționale. Solicitarea intră în
    registru ca „Nepreluată” (`unclaimed`), cu piesele în ordinea introdusă.
@@ -35,18 +38,29 @@ Pasajele Dashboard din arhiva de mai jos păstrează fluxul anterior.
    la „Găsită” (`found`) sau „Lipsă” (`missing`) și poate reveni la
    neverificată. Observațiile pe piesă pot fi editate cât timp dosarul este
    deschis. Cronologia păstrează acțiunile, actorii și momentele.
-4. „Finalizează căutarea” mută dosarul în „Verificată” (`checked`) după verificarea tuturor
-   pieselor. După informarea clientului, colegul folosește „Client informat –
-   Finalizează” pentru a trece în „Finalizată” (`closed`).
+4. „Finalizează verificarea” mută dosarul în „Verificată” (`checked`) după
+   ce toate piesele au un rezultat. Operatorul din teren vede confirmarea
+   că Biroul preia solicitarea și poate reveni la registru.
+5. „Finalizează solicitarea” mută dosarul în arhivă (`closed`). Din
+   arhivă, „Redeschide solicitarea” cere confirmare, revine la „În căutare” și
+   păstrează responsabilul, rezultatele, observațiile și evenimentele vechi.
+   Solicitarea poate fi verificată și finalizată din nou. Se aplică
+   [regulile de acces](04_ROLURI_SI_ACCES.md#acces-la-solicitări-dezmembrări).
 
-Butonul „WhatsApp” de pe fiecare piesă deschide un dialog cu textul pregătit
-(ID-ul solicitării, vehicul, an, motorizare, piesă și rezultat). Fotografiile
-pot fi selectate din galerie sau capturate de pe dispozitiv. Pe browserele
-compatibile, Web Share deschide meniul nativ cu fișierele și textul, iar
-utilizatorul alege WhatsApp și trimite mesajul. Dacă partajarea e
-indisponibilă, utilizatorul copiază textul și atașează manual fotografiile în
-WhatsApp. Fișierele stau temporar în dialog; partajarea nu încarcă fișiere în
-Supabase/R2/Drive și nu schimbă starea dosarului.
+Pe desktop, butonul „WhatsApp” din antet pregătește un mesaj editabil cu
+solicitarea completă, inclusiv piesele și observațiile. Operatorul poate
+copia mesajul sau deschide WhatsApp pentru alegerea destinatarului.
+Pe telefon, butonul fiecărei piese pregătește mesajul editabil al piesei,
+cu rezultatul și observația salvată. Bifa „Solicită prețul piesei” adaugă
+„Preț, vă rog!”.
+
+Pe browserele compatibile cu partajarea de fișiere, operatorul poate adăuga
+mai multe fotografii din galerie sau din cameră. Camera live umple zona
+video cu o decupare proporțională, iar captura folosește încadrarea vizibilă.
+Web Share deschide meniul nativ în care operatorul alege WhatsApp.
+Când partajarea este indisponibilă, operatorul poate copia mesajul și atașa
+fotografiile manual în WhatsApp. Fișierele selecției sunt temporare în memoria
+browserului, iar partajarea păstrează starea dosarului.
 
 Contractul de [date, RPC și Realtime](03_SUPABASE.md#solicitări-dezmembrări)
 și [evenimentele Push](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push) sunt
