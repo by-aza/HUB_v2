@@ -185,7 +185,7 @@ Supabase este accesat direct din browser cu cheia publică `anon`. `js/config.js
 | Pagină/modul | CSS | JavaScript și biblioteci relevante |
 |---|---|---|
 | `index.html` | stiluri inline, Tailwind | Supabase v2, `config.js`, Lucide, `session-timeout.js`, script inline |
-| `admin/login.html` | inline | Supabase, `config.js`, `audit.js`, script inline |
+| `admin/login.html` | inline, [login-christmas.css](../css/login-christmas.css) | Supabase, `config.js`, `audit.js`, script inline, [login-christmas.js](../js/login-christmas.js) |
 | `admin/admin.html` | `style.css`, Tailwind, inline | Supabase, `audit.js`, `session-timeout.js`, script inline foarte mare |
 | `admin/panou_control.html` | inline | Supabase, `config.js`, script inline |
 | `admin/resetare-parola.html` | Tailwind, inline | Supabase, `config.js`, script inline |

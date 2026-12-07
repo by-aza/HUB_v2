@@ -19,6 +19,9 @@
         button:hover { background-color: #00875f; }
         .error-msg { color: #f75a68; font-size: 14px; margin-top: 15px; display: none; }
     </style>
+    <!-- Tema sezonieră este încărcată numai pe pagina de autentificare. -->
+    <link rel="stylesheet" href="../../css/login-christmas.css?v=20261207">
+    <script defer src="../../js/login-christmas.js?v=20261207"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="../../js/config.js"></script>
     <script src="../../js/audit.js"></script>
@@ -28,7 +31,136 @@
 </head>
 <body>
 
+<!-- Comutatorul rămâne disponibil indiferent de starea temei. -->
+<button id="winter-toggle" class="winter-toggle" type="button" aria-label="Temă de Crăciun" aria-pressed="false" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3M9 20l3-3 3 3M3.6 10.5l4.1-1.1-1.1-4.1m13.8 8.2-4.1 1.1 1.1 4.1M6.6 18.7l1.1-4.1-4.1-1.1m13.8-8.2-1.1 4.1 4.1 1.1"/>
+    </svg>
+</button>
+
+<!-- Scena decorativă este izolată de formular și nu captează interacțiuni. -->
+<div id="winter-scene" class="winter-scene" aria-hidden="true" hidden>
+    <svg class="winter-landscape" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" focusable="false">
+        <!-- Cerul, munții, brazii îndepărtați și zăpada din prim-plan. -->
+        <defs>
+            <linearGradient id="winter-sky" x2="0" y2="1">
+                <stop stop-color="#040916"/><stop offset=".58" stop-color="#142941"/><stop offset="1" stop-color="#365065"/>
+            </linearGradient>
+            <radialGradient id="winter-moonlight">
+                <stop stop-color="#c5e0f9" stop-opacity=".46"/><stop offset=".38" stop-color="#88b8df" stop-opacity=".14"/>
+                <stop offset="1" stop-color="#a1c8eb" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="winter-drift" x2=".8" y2="1">
+                <stop stop-color="#476579"/><stop offset=".46" stop-color="#274357"/><stop offset="1" stop-color="#0b1c2b"/>
+            </linearGradient>
+            <path id="winter-pine" d="M0 0 12 27 7 26 19 47 12 45 26 65 4 62 4 73-3 73-3 62-26 65-13 45-19 47-7 26-12 27Z"/>
+        </defs>
+        <path fill="url(#winter-sky)" d="M0 0h1440v900H0z"/>
+        <circle cx="992" cy="177" r="189" fill="url(#winter-moonlight)"/>
+        <circle cx="992" cy="177" r="36" fill="#d2e5ed" opacity=".92"/>
+        <g fill="#e1f3ff" opacity=".57">
+            <circle cx="117" cy="101" r="1.8"/><circle cx="258" cy="175" r="1.2"/><circle cx="332" cy="72" r="2"/>
+            <circle cx="498" cy="121" r="1.4"/><circle cx="583" cy="196" r="1.8"/><circle cx="664" cy="83" r="1.2"/>
+            <circle cx="774" cy="143" r="1.5"/><circle cx="863" cy="52" r="1.6"/><circle cx="900" cy="107" r="1.1"/>
+            <circle cx="1110" cy="83" r="1.4"/><circle cx="1207" cy="206" r="1.5"/><circle cx="1361" cy="112" r="2"/>
+        </g>
+        <path fill="#213a51" d="M0 481 126 411 191 419 302 321 379 379 427 352 510 409 625 355 688 410 788 328 851 361 922 314 1024 398 1110 359 1183 415 1312 302 1440 426v474H0z"/>
+        <path fill="#648095" opacity=".36" d="m248 369 54-48 54 41-54-16-29 12zm491 1 49-42 38 20-40-7zm138-26 45-30 47 39-48-18zm375 11 60-53 53 51-54-27z"/>
+        <path fill="#152d40" d="M0 546c161-73 275-62 405-36s187 67 359 18c172-50 267-35 407-60 105-18 161-39 269-12v444H0z"/>
+        <g fill="#102535" opacity=".95">
+            <use href="#winter-pine" transform="translate(30 455) scale(1.38)"/><use href="#winter-pine" transform="translate(77 470) scale(1.1)"/>
+            <use href="#winter-pine" transform="translate(121 457) scale(.96)"/><use href="#winter-pine" transform="translate(169 481) scale(.7)"/>
+            <use href="#winter-pine" transform="translate(243 477) scale(.8)"/><use href="#winter-pine" transform="translate(355 494) scale(.62)"/>
+            <use href="#winter-pine" transform="translate(782 489) scale(.68)"/><use href="#winter-pine" transform="translate(846 455) scale(.84)"/>
+            <use href="#winter-pine" transform="translate(913 448) scale(.9)"/><use href="#winter-pine" transform="translate(1176 415) scale(.98)"/>
+            <use href="#winter-pine" transform="translate(1235 399) scale(1.16)"/><use href="#winter-pine" transform="translate(1296 375) scale(1.45)"/>
+            <use href="#winter-pine" transform="translate(1361 365) scale(1.62)"/><use href="#winter-pine" transform="translate(1428 386) scale(1.34)"/>
+        </g>
+        <path fill="url(#winter-drift)" d="M0 595c166-57 333 26 459 41 133 16 251-47 382-71 241-43 389-28 599-52v387H0z"/>
+        <path fill="#0b202e" opacity=".65" d="M0 738c188-51 355-29 501 1 154 30 302 11 414-27 192-65 351-65 525-30v218H0z"/>
+        <path fill="#517187" opacity=".24" d="M694 657c151-52 355-82 597-69-178 9-306 22-429 77-75 34-167 45-254 39z"/>
+    </svg>
+    <div class="winter-snow winter-snow-far"></div>
+    <!-- Moș Crăciun și renii traversează cerul, în siluetă. -->
+    <svg class="winter-sleigh" viewBox="0 0 292 69" focusable="false">
+        <defs>
+            <path id="winter-reindeer" d="M3 30c2-7 11-10 22-9l7-1 6-10 4 1 6 5-2 4-6-2-2 7-6 7-1 7 7 8-2 2-9-8-2-8-7 1-3 6-8 9-2-2 6-9 1-5-7 2-4-1z"/>
+            <path id="winter-antlers" d="m39 12-2-7 1-4m0 7 5-4 1-3m-7 6-5-2-2-3"/>
+        </defs>
+        <path d="M65 34Q118 55 274 34" fill="none" stroke="#bbc6c6" stroke-width="1"/>
+        <g fill="#101524" stroke="#94a7ba" stroke-width=".65">
+            <path d="M4 28q8-11 24-3l11 8 12 2 12-4 5-6 6 2-5 14-7 7H22Q8 47 4 28z"/>
+            <path d="m33 33 4-13 5-4 8 5-2 4 9 2 3 5-12-1-4 5z"/>
+            <path d="M39 18q-4-6 1-10l11 5-4 4z"/>
+            <circle cx="38" cy="8" r="1.8" fill="#e6c690" stroke="none"/>
+            <path d="M18 45v10m34-10 2 10M8 54q2 5 10 5h51q8 0 9-6" fill="none" stroke-width="2"/>
+            <use href="#winter-reindeer" transform="translate(93 11)"/><use href="#winter-reindeer" transform="translate(156 7)"/>
+            <use href="#winter-reindeer" transform="translate(218 2)"/>
+        </g>
+        <g fill="none" stroke="#a2afbb" stroke-width="1.3">
+            <use href="#winter-antlers" transform="translate(93 11)"/><use href="#winter-antlers" transform="translate(156 7)"/>
+            <use href="#winter-antlers" transform="translate(218 2)"/>
+        </g>
+        <circle cx="265" cy="19" r="1.9" fill="#ed9364"/>
+    </svg>
+    <!-- Bradul are crengi stratificate, ornamente și lumini în două grupuri. -->
+    <svg class="winter-tree" viewBox="0 0 400 530" focusable="false">
+        <defs>
+            <linearGradient id="winter-needles" x2="1" y2=".6">
+                <stop stop-color="#132622"/><stop offset=".54" stop-color="#23483e"/><stop offset="1" stop-color="#0a2225"/>
+            </linearGradient>
+            <radialGradient id="winter-tree-light">
+                <stop stop-color="#fff5c3"/><stop offset=".21" stop-color="#ffe8a5" stop-opacity=".95"/>
+                <stop offset=".45" stop-color="#ffbf64" stop-opacity=".32"/><stop offset="1" stop-color="#ffae49" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="winter-tree-shadow">
+                <stop stop-color="#030a12" stop-opacity=".82"/><stop offset="1" stop-color="#030a12" stop-opacity="0"/>
+            </radialGradient>
+            <circle id="winter-bulb" r="15" fill="url(#winter-tree-light)"/>
+            <path id="winter-bough" d="M200 37c-12 44-32 72-65 95l26-4c-9 13-27 23-45 33l49-7c-20 15-24 19-44 27l43-3-7 9 34-15 9 10 10-10 33 15-7-10 43 4c-19-9-31-16-43-27l49 7c-18-10-36-20-45-33l26 4c-33-23-54-53-66-95z"/>
+        </defs>
+        <ellipse cx="198" cy="496" rx="194" ry="27" fill="url(#winter-tree-shadow)"/>
+        <path d="m189 434-4 58 26 3 3-62z" fill="#302c27"/>
+        <g fill="url(#winter-needles)" stroke="#071d21" stroke-width="2.5">
+            <use href="#winter-bough" transform="translate(-256 100) scale(2.28 2.03)"/>
+            <use href="#winter-bough" transform="translate(-209 75) scale(2.04 1.77)"/>
+            <use href="#winter-bough" transform="translate(-152 54) scale(1.76 1.57)"/>
+            <use href="#winter-bough" transform="translate(-96 41) scale(1.48 1.28)"/>
+            <use href="#winter-bough" transform="translate(-50 25) scale(1.25 1.08)"/>
+            <use href="#winter-bough"/>
+        </g>
+        <g fill="none" stroke-linecap="round">
+            <path stroke="#b3c9c4" opacity=".37" stroke-width="3" d="M199 62q-10 49-49 74m55-55q22 34 47 47m-74 27q-17 32-53 46m123-36q13 18 42 31m-148 20q-26 34-65 49m170-48q19 29 62 48m-179 19q-36 35-77 48m217-37q30 29 70 41m-221 4q-37 34-88 47m247-44q30 29 83 39m-274 10q-37 26-70 31m275-31q29 23 62 29"/>
+            <path stroke="#d7a862" opacity=".58" stroke-width="1.6" d="M160 121q37 44 79 15m-110 54q63 44 142 6m-179 57q92 59 214 10m-247 57q121 64 278 14M43 392q146 68 315 13"/>
+        </g>
+        <g fill="#ba6956" stroke="#f6c6a2" stroke-width="1">
+            <circle cx="184" cy="116" r="4"/><circle cx="229" cy="157" r="5"/><circle cx="147" cy="224" r="5"/>
+            <circle cx="246" cy="252" r="6"/><circle cx="105" cy="300" r="6"/><circle cx="213" cy="326" r="5"/>
+            <circle cx="277" cy="366" r="6"/><circle cx="161" cy="382" r="6"/><circle cx="98" cy="418" r="5"/>
+            <circle cx="231" cy="429" r="6"/><circle cx="305" cy="437" r="5"/>
+        </g>
+        <g class="winter-lights winter-lights-first">
+            <use href="#winter-bulb" x="166" y="129"/><use href="#winter-bulb" x="205" y="148"/><use href="#winter-bulb" x="144" y="197"/>
+            <use href="#winter-bulb" x="232" y="207"/><use href="#winter-bulb" x="110" y="263"/><use href="#winter-bulb" x="191" y="279"/>
+            <use href="#winter-bulb" x="290" y="267"/><use href="#winter-bulb" x="83" y="333"/><use href="#winter-bulb" x="171" y="350"/>
+            <use href="#winter-bulb" x="302" y="348"/><use href="#winter-bulb" x="62" y="400"/><use href="#winter-bulb" x="154" y="421"/>
+            <use href="#winter-bulb" x="280" y="427"/><use href="#winter-bulb" x="349" y="409"/>
+        </g>
+        <g class="winter-lights winter-lights-second">
+            <use href="#winter-bulb" x="227" y="144"/><use href="#winter-bulb" x="171" y="207"/><use href="#winter-bulb" x="266" y="197"/>
+            <use href="#winter-bulb" x="147" y="276"/><use href="#winter-bulb" x="238" y="279"/><use href="#winter-bulb" x="120" y="345"/>
+            <use href="#winter-bulb" x="221" y="357"/><use href="#winter-bulb" x="333" y="335"/><use href="#winter-bulb" x="108" y="417"/>
+            <use href="#winter-bulb" x="213" y="430"/><use href="#winter-bulb" x="318" y="420"/>
+        </g>
+        <circle cx="200" cy="40" r="39" fill="url(#winter-tree-light)"/>
+        <path fill="#ffe5a0" d="m200 17 5 16 17 1-13 10 4 17-13-10-14 10 5-17-13-10 17-1z"/>
+    </svg>
+    <div class="winter-snow winter-snow-mid"></div>
+    <div class="winter-snow winter-snow-near"></div>
+</div>
+
 <div class="login-container">
+    <p id="winter-greeting" class="winter-greeting" hidden>Sărbători fericite!</p>
     <h2>CSN GARAGE HUB</h2>
     <p style="color: #a8a8b3; font-size: 14px; margin-bottom: 24px;">Introduceți datele pentru conectare</p>
     

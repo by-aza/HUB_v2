@@ -7,12 +7,12 @@
   <title>Solicitări Dezmembrări — HUB Auto</title>
   <link rel="icon" href="../../icons/192x192.png">
   <!-- Resursele versionate permit încărcarea actualizărilor modulului. -->
-  <link rel="stylesheet" href="../../css/solicitari_dezmembrari.css?v=20261205-hub-push">
+  <link rel="stylesheet" href="../../css/solicitari_dezmembrari.css?v=20261207-workflow">
   <!-- Clientul și sesiunea comună HUB. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="../../js/config.js"></script>
   <script defer src="../../js/hub-push.js?v=20261205"></script>
-  <script defer src="../../js/solicitari_dezmembrari.js?v=20261205-push-events"></script>
+  <script defer src="../../js/solicitari_dezmembrari.js?v=20261207-workflow"></script>
 </head>
 <body>
   <main class="sd-shell">
@@ -34,10 +34,18 @@
 
     <!-- Indicatorii filtrează registrul după starea solicitării. -->
     <section class="sd-kpis" aria-label="Solicitări pe status" id="request-kpis">
-      <button class="sd-kpi sd-panel" type="button" data-filter="unclaimed" aria-pressed="false">Nepreluate <strong>0</strong></button>
-      <button class="sd-kpi sd-panel" type="button" data-filter="searching" aria-pressed="false">În căutare <strong>0</strong></button>
-      <button class="sd-kpi sd-panel" type="button" data-filter="checked" aria-pressed="false">Verificate <strong>0</strong></button>
-      <button class="sd-kpi sd-panel" type="button" data-filter="closed" aria-pressed="false">Finalizate <strong>0</strong></button>
+      <button class="sd-kpi sd-panel" type="button" data-filter="unclaimed" aria-pressed="false" disabled>
+        <span class="sd-kpi-label"><svg class="sd-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> Nepreluate</span><strong>0</strong>
+      </button>
+      <button class="sd-kpi sd-panel" type="button" data-filter="searching" aria-pressed="false" disabled>
+        <span class="sd-kpi-label"><svg class="sd-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg> În căutare</span><strong>0</strong>
+      </button>
+      <button class="sd-kpi sd-panel" type="button" data-filter="checked" aria-pressed="false" disabled>
+        <span class="sd-kpi-label"><svg class="sd-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg> Verificate</span><strong>0</strong>
+      </button>
+      <button class="sd-kpi sd-panel" type="button" data-filter="closed" aria-pressed="false" disabled>
+        <span class="sd-kpi-label"><svg class="sd-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9m-9 4h4"/></svg> Finalizate</span><strong>0</strong>
+      </button>
     </section>
 
     <!-- Registru desktop și dosarul solicitării selectate. -->
@@ -47,19 +55,23 @@
           <h2 id="register-title">Registru solicitări</h2>
           <span class="sd-muted" id="request-count" role="status"></span>
         </header>
+        <!-- Solicitările active și arhiva folosesc căutări independente. -->
+        <div class="sd-register-views" role="group" aria-label="Vizualizare registru">
+          <button class="sd-button" id="view-active" type="button" aria-pressed="true" aria-controls="request-list">Active</button>
+          <button class="sd-button" id="view-archive" type="button" aria-pressed="false" aria-controls="request-list">Arhivă finalizate</button>
+        </div>
         <div class="sd-toolbar">
           <label class="sd-field">
             <span>Caută</span>
             <input id="request-search" type="search" placeholder="Vehicul, piesă, VIN sau coleg…">
           </label>
-          <label class="sd-field">
+          <label class="sd-field" id="request-filter-field">
             <span>Status</span>
             <select id="request-filter">
-              <option value="all">Toate statusurile</option>
+              <option value="all">Toate active</option>
               <option value="unclaimed">Nepreluate</option>
               <option value="searching">În căutare</option>
               <option value="checked">Verificate</option>
-              <option value="closed">Finalizate</option>
             </select>
           </label>
         </div>
@@ -68,8 +80,8 @@
 
       <!-- Dosar local cu acțiunile de preluare, verificare și finalizare. -->
       <section class="sd-panel sd-detail" id="request-detail" aria-label="Detaliile solicitării selectate">
-        <!-- Revenire la registru din dosarul mobil. -->
-        <button class="sd-button sd-mobile-back" id="back-to-requests" type="button"><span aria-hidden="true">←</span> Înapoi la solicitări</button>
+        <!-- Revenire la registru în modul cu un singur panou. -->
+        <button class="sd-button sd-mobile-back" id="back-to-requests" type="button" aria-label="Înapoi la solicitări"><span aria-hidden="true">←</span></button>
         <div id="request-detail-content"></div>
       </section>
     </div>
@@ -96,6 +108,18 @@
     </form>
   </dialog>
 
+  <!-- Biroul confirmă redeschiderea înainte de modificarea solicitării. -->
+  <dialog class="sd-dialog sd-panel" id="reopen-dialog" aria-labelledby="reopen-title" aria-describedby="reopen-description">
+    <form method="dialog">
+      <h2 id="reopen-title">Redeschide solicitarea</h2>
+      <p id="reopen-description"></p>
+      <footer class="sd-dialog-actions">
+        <button class="sd-button" value="cancel" autofocus>Anulează</button>
+        <button class="sd-button sd-primary" value="reopen">Redeschide solicitarea</button>
+      </footer>
+    </form>
+  </dialog>
+
   <!-- Abonamentul și persistența se configurează separat în fiecare browser. -->
   <dialog class="sd-dialog sd-panel" id="push-dialog" aria-labelledby="push-title">
     <h2 id="push-title">Notificări pe acest dispozitiv</h2>
@@ -111,7 +135,22 @@
     </footer>
   </dialog>
 
-  <!-- Dialogul comun tuturor pieselor ține fotografiile doar cât este deschis. -->
+  <!-- Dialogul desktop pregătește un mesaj pentru întregul dosar. -->
+  <dialog class="sd-dialog sd-panel" id="whatsapp-dialog" aria-labelledby="whatsapp-title">
+    <h2 id="whatsapp-title">Solicitare prin WhatsApp</h2>
+    <label class="sd-field">
+      <span>Mesaj pentru WhatsApp</span>
+      <textarea id="whatsapp-text" rows="9"></textarea>
+    </label>
+    <p class="sd-form-message" id="whatsapp-feedback" role="status"></p>
+    <footer class="sd-dialog-actions sd-whatsapp-actions">
+      <button class="sd-button" id="close-whatsapp" type="button">Închide</button>
+      <button class="sd-button" id="copy-whatsapp-text" type="button">Copiază mesajul</button>
+      <a class="sd-button sd-primary" id="open-whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Deschide WhatsApp</a>
+    </footer>
+  </dialog>
+
+  <!-- Dialogul mobil ține fotografiile în memorie doar cât este deschis. -->
   <dialog class="sd-dialog sd-panel" id="photo-dialog" aria-labelledby="photo-title">
     <h2 id="photo-title">Fotografii prin WhatsApp</h2>
     <form id="photo-form">
@@ -129,7 +168,11 @@
       <!-- Mesajul rămâne selectabil și când clipboardul automat este indisponibil. -->
       <label class="sd-field">
         <span>Mesaj pentru WhatsApp</span>
-        <textarea id="photo-text" rows="6" readonly></textarea>
+        <textarea id="photo-text" rows="6"></textarea>
+      </label>
+      <label class="sd-price-option">
+        <input id="photo-price" type="checkbox">
+        <span>Solicită prețul piesei</span>
       </label>
       <p class="sd-form-message" id="photo-feedback" role="status"></p>
       <footer class="sd-dialog-actions sd-photo-actions">
@@ -147,7 +190,7 @@
       <select class="sd-camera-device" id="photo-camera-device" aria-label="Cameră sau obiectiv" hidden></select>
       <button class="sd-button" id="close-photo-camera" type="button" autofocus>Închide</button>
     </header>
-    <!-- Cadrul video are un spațiu separat, fără butoane așezate peste imagine. -->
+    <!-- Zona video afișează exact încadrarea folosită pentru captură. -->
     <div class="sd-camera-view">
       <video id="photo-camera-video" autoplay muted playsinline aria-hidden="true"></video>
       <span class="sd-camera-focus" id="photo-camera-focus" aria-hidden="true" hidden></span>

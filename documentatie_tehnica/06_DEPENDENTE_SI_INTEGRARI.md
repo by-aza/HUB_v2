@@ -64,10 +64,10 @@ din originea salvată la crearea solicitării. Dispatcherul respinge
 originile necunoscute sau ambigue și selectează abonamente numai din
 mediul și lista de origini autorizate aferente. Modul `LIVE` este o setare de
 destinatari și respectă comutatorul de dispatch al fiecărui mediu.
-Verificarea pre-merge read-only în Supabase Production a confirmat modul
-global **`OFF`**. Dispatch-ul HUB Push în Production este astfel oprit
-efectiv. Comutatorul Edge de Production rămâne declarat dezactivat în stadiul
-raportat, iar valoarea sa nu a fost citită direct în această verificare.
+La verificarea din 06.12.2026, modul global era **`OFF`**. Citirea Supabase
+Production din 07.12.2026 a confirmat modul global **`LIVE`**, modulul activ
+și comutatorul de verificare activ. Starea comutatorului Edge de Production
+și livrarea end-to-end rămân de confirmat pentru această configurare.
 
 ### Evenimente și remindere
 
@@ -82,8 +82,11 @@ raportat, iar valoarea sa nu a fost citită direct în această verificare.
 
 O salvare care schimbă și statusul, și observația unei piese produce cel
 mult o notificare. Statusul are prioritate când comutatorul său este activ.
-Prima vizualizare și închiderea după informarea clientului apar numai în
-cronologie.
+Prima vizualizare, finalizarea și redeschiderea apar numai în cronologie.
+O reverificare după redeschidere produce un nou eveniment `checked`, cu ID
+propriu. Deduplicarea continuă pe eveniment, prag și endpoint, iar
+destinatarul rămâne autorul eligibil al solicitării. Redeschiderea păstrează
+responsabilul și nu repornește reminderele de nepreluare.
 
 Jobul `hub-push-unclaimed-reminders` rulează la fiecare minut și caută
 solicitările încă nepreluate, fără responsabil, la cele două praguri calculate

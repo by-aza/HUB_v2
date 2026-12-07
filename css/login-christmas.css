@@ -1,0 +1,148 @@
+/* Comutatorul temei rămâne accesibil în colțul de sus. */
+.winter-toggle {
+    position: fixed;
+    z-index: 3;
+    top: max(12px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid #ffffff24;
+    border-radius: 50%;
+    background: #171a20;
+    color: #a8b8c5;
+}
+
+.winter-toggle svg { width: 19px; height: 19px; }
+.winter-toggle:hover { background: #26333e; }
+.winter-toggle[aria-pressed="true"] { border-color: #e4c38470; color: #ffe3a3; }
+.winter-toggle:focus-visible { outline: 2px solid #ffe3a3; outline-offset: 3px; }
+.winter-toggle[hidden], .winter-scene[hidden], .winter-greeting[hidden] { display: none; }
+
+/* Formularul ocupă o suprafață întunecată deasupra peisajului. */
+body.login-winter {
+    isolation: isolate;
+    box-sizing: border-box;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100svh;
+    padding: 64px 16px 24px;
+    background-color: #08131f;
+}
+
+.login-winter .login-container {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    width: min(100%, 440px);
+    max-width: none;
+    padding: clamp(22px, 5vw, 40px);
+    border: 1px solid #9dbccd30;
+    border-radius: 14px;
+    background: #101923;
+    box-shadow: 0 22px 65px #030811a8;
+}
+
+/* Urarea folosește un font local și lasă titlul aplicației lizibil. */
+.winter-greeting {
+    margin: 0 0 14px;
+    color: #f9d99a;
+    font: 400 clamp(25px, 4.5vw, 37px)/1.12 Georgia, serif;
+}
+
+.login-winter .login-container h2 { margin-top: 0; }
+
+/* Scena se taie la marginile ecranului și nu poate acoperi formularul. */
+.winter-scene {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.winter-landscape { position: absolute; inset: 0; width: 100%; height: 100%; }
+.winter-tree { position: absolute; right: 7%; bottom: 1%; width: min(45vw, 67vh, 590px); height: auto; }
+.winter-sleigh { position: absolute; top: 11%; left: 36%; width: clamp(112px, 17vw, 245px); height: auto; opacity: .8; }
+
+/* Trei straturi de fulgi folosesc texturi CSS repetitive, fără elemente per fulg. */
+.winter-snow {
+    position: absolute;
+    inset: -224px -24px 0;
+    background-size: var(--winter-tile) var(--winter-tile);
+}
+
+.winter-snow-far {
+    --winter-tile: 120px;
+    opacity: .42;
+    background-image:
+        radial-gradient(circle at 13px 10px, #dceeff 0 1px, transparent 1.55px),
+        radial-gradient(circle at 61px 34px, #dceeff 0 .8px, transparent 1.35px),
+        radial-gradient(circle at 20px 83px, #e0f6ff 0 .7px, transparent 1.3px),
+        radial-gradient(circle at 96px 70px, #fff 0 .75px, transparent 1.3px),
+        radial-gradient(circle at 77px 107px, #e8f6ff 0 1px, transparent 1.5px);
+}
+
+.winter-snow-mid {
+    --winter-tile: 172px;
+    opacity: .53;
+    background-image:
+        radial-gradient(circle at 22px 17px, #e7f3ff 0 1.35px, transparent 2px),
+        radial-gradient(circle at 107px 61px, #fff 0 1.4px, transparent 2px),
+        radial-gradient(circle at 78px 132px, #e7f3ff 0 1.25px, transparent 1.9px),
+        radial-gradient(circle at 156px 152px, #fff 0 1.3px, transparent 2px);
+}
+
+.winter-snow-near {
+    --winter-tile: 224px;
+    opacity: .34;
+    background-image:
+        radial-gradient(circle at 156px 27px, #eef7ff 0 1px, #cfdef2aa 2.2px, transparent 4px),
+        radial-gradient(circle at 40px 151px, #eef7ff 0 1px, #e8f4ffaa 2.4px, transparent 4.2px);
+}
+
+/* Mișcarea este activă numai când tema și preferința de sistem o permit. */
+@media (prefers-reduced-motion: no-preference) {
+    .login-winter .winter-snow-far { animation: winter-fall 21s linear -6s infinite; }
+    .login-winter .winter-snow-mid { animation: winter-fall 15s linear -8s infinite; }
+    .login-winter .winter-snow-near { animation: winter-fall 10s linear -4s infinite; }
+    .login-winter .winter-sleigh { left: 0; animation: winter-flight 38s linear -12s infinite; }
+    .login-winter .winter-lights-first { animation: winter-glimmer 4.8s ease-in-out infinite alternate; }
+    .login-winter .winter-lights-second { animation: winter-glimmer 6.2s ease-in-out -3s infinite alternate; }
+}
+
+@keyframes winter-fall {
+    0% { transform: translate3d(0, 0, 0); }
+    50% { transform: translate3d(12px, calc(var(--winter-tile) / 2), 0); }
+    100% { transform: translate3d(0, var(--winter-tile), 0); }
+}
+
+@keyframes winter-glimmer {
+    from { opacity: .55; }
+    to { opacity: 1; }
+}
+
+@keyframes winter-flight {
+    0% { transform: translate3d(-105%, 22px, 0); }
+    48% { transform: translate3d(43vw, 0, 0); }
+    88%, 100% { transform: translate3d(102vw, -31px, 0); }
+}
+
+/* Pe ecrane late, bradul are loc în dreapta formularului. */
+@media (min-width: 860px) {
+    body.login-winter { justify-content: flex-start; padding-inline-start: clamp(40px, 13vw, 250px); }
+}
+
+/* Pe telefon, vârful bradului rămâne vizibil deasupra formularului. */
+@media (max-width: 620px) {
+    body.login-winter { align-items: flex-end; padding-block-end: max(26px, env(safe-area-inset-bottom)); }
+    .winter-tree { right: 3%; top: clamp(25px, 9vh, 85px); bottom: auto; width: clamp(142px, 59vw, 275px); }
+    .winter-sleigh { top: 9%; }
+    .winter-snow-near { display: none; }
+}
+
+/* Peisajul cu înălțime mică lasă documentul să se deruleze natural. */
+@media (max-height: 520px) {
+    body.login-winter { align-items: center; }
+}

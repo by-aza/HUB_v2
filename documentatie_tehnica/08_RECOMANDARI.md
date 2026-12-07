@@ -2,7 +2,7 @@
 
 ## TODO — validări Solicitări Dezmembrări, Push și autentificare
 
-Stadiu pre-merge pentru `feature-responsive`. Testele pe dispozitive sunt
+Stadiu pre-merge din 06.12.2026 pentru `feature-responsive`. Testele pe dispozitive sunt
 raportate de utilizator. Configurația bazei a fost verificată separat prin
 citire read-only, iar traseul linkului din notificare a fost verificat prin
 simulare locală cu autentificare simulată.
@@ -17,6 +17,25 @@ simulare locală cu autentificare simulată.
 - [ ] **NEEDS_REVIEW** Validează notificările pe iPhone și pe telefonul colegului.
 - [ ] **NEEDS_REVIEW** Validează explicit menținerea sesiunii și reevaluarea
   accesului la refresh-ul tokenului.
+
+### Review pre-commit — 07.12.2026
+
+În Chrome local, cu date simulate, au fost verificate registrul și arhiva,
+observațiile, fluxurile de teren și de birou, precum și dialogurile WhatsApp.
+Captura și partajarea multiplă au fost probate cu flux video artificial.
+Tema de login și anunțul din Actualizări Sistem au fost verificate local,
+inclusiv persistența temei, respectarea mișcării reduse și păstrarea intrării
+anterioare din modal.
+
+Backendul are [migrarea Stage 3 confirmată read-only](03_SUPABASE.md#solicitări-dezmembrări).
+Pagina publicată încă încarcă scriptul anterior fluxului de birou. Până la
+publicarea frontendului nou, personalul de teren poate vedea vechiul buton de
+finalizare, iar RPC-ul îl refuză. După publicare, se reîncarcă filele vechi.
+
+- [ ] **NEEDS_REVIEW** Probe end-to-end cu conturi reale de teren și birou,
+  redeschidere concurentă și livrare Push după reverificare.
+- [ ] **NEEDS_REVIEW** Pe ZTE Android, prin HTTPS, verifică încadrarea înainte
+  și după rotire și trimiterea mai multor fotografii în WhatsApp.
 
 ## Concluzie și limite — 21.10.2026
 
