@@ -118,6 +118,8 @@
             // 7. Aplică permisiunile înainte de încărcarea datelor pentru badge-uri
             applyPermissions();
 
+            startBatteryMonitoring();
+
             // 8. Încarcă o singură dată toate badge-urile, inclusiv anunțul Admin
             try { await loadAllBadges(); } catch (e) { console.warn("All badges failed:", e); }
 
@@ -334,6 +336,68 @@
       .nav-beta-item i { color: #38bdf8; }
       .nav-beta-badge { margin-left: auto; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 999px; padding: 1px 5px; color: #7dd3fc; background: rgba(14, 165, 233, 0.14); font-size: 9px; font-weight: 800; letter-spacing: .06em; }
       .notifications-scroll-lock {
+        overflow: hidden;
+      }
+
+      /* Cardul păstrează înălțimea proprie de 72 px și ocupă celula de alerte. */
+      #batteryCard {
+        display: flex;
+        flex-direction: column;
+        min-height: 72px;
+        padding: 10px;
+      }
+
+      /* Coloane comune pentru nume, pictogramă și sensul curentului. */
+      #batteryLevels {
+        display: grid;
+        flex: 1;
+        width: 100%;
+        grid-template-columns: max-content minmax(0, 1fr) 12px;
+        grid-auto-rows: minmax(18px, 1fr);
+        align-items: center;
+        column-gap: 4px;
+        font-size: 13px;
+        line-height: 1;
+      }
+
+      /* Pictograma se lărgește odată cu cardul și păstrează loc pentru bornă. */
+      .battery-gauge {
+        position: relative;
+        display: grid;
+        place-items: center;
+        height: 16px;
+        margin-right: 3px;
+        border: 1px solid currentColor;
+        border-radius: 4px;
+        background: #22262f;
+      }
+      .battery-gauge::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 100%;
+        width: 3px;
+        height: 6px;
+        border-radius: 0 2px 2px 0;
+        background: currentColor;
+        transform: translateY(-50%);
+      }
+
+      /* Umplerea discretă menține procentul lizibil la orice nivel de încărcare. */
+      .battery-gauge-fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: 3px;
+        background: currentColor;
+        opacity: 0.3;
+      }
+
+      /* Fundalul modalului și blocarea derulării paginii. */
+      #batteryDetails::backdrop {
+        background: rgba(20, 22, 28, 0.8);
+        backdrop-filter: blur(4px);
+      }
+      html:has(#batteryDetails[open]) {
         overflow: hidden;
       }
 
@@ -900,7 +964,19 @@
 </div>
             </div>
             <!-- grila compacta permite afisarea simultana a celor patru alerte principale -->
-            <div id="alertGrid" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"></div>
+            <div id="alertGrid" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div id="dynamicAlertCards" class="contents"></div>
+              <!-- Card compact cu două niveluri de încărcare și acces la detalii. -->
+              <button id="batteryCard" type="button" aria-haspopup="dialog" aria-controls="batteryDetails"
+                class="group w-full rounded-xl border border-border bg-background/60 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                <!-- Titlul și săgeata de acces folosesc întreaga lățime a cardului. -->
+                <span class="flex w-full items-center justify-between gap-1">
+                  <span class="text-sm font-semibold leading-[14px] text-foreground">Baterii service</span>
+                  <i data-lucide="arrow-right" aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"></i>
+                </span>
+                <span id="batteryLevels"></span>
+              </button>
+            </div>
           </section>
 
           <!-- Detailing & Constatări — hero -->
@@ -1105,9 +1181,6 @@
         solicitariNepreluate: null,
         solicitariInCautare: null,
         dezmembrariDrafts: 0,
-        generatorState: "off",
-        generatorStart: null,
-        generatorDuration: null,
       };
       const constatariBadges = { inLucru: null, asteptarePiese: null };
       const padConstatariCount = (value) => value == null ? "—" : String(value).padStart(2, "0");
@@ -1117,10 +1190,6 @@
       const sb = supabase.createClient(dbUrl, dbKey);
 
       const todayISO = () => new Date().toLocaleDateString("sv-SE");
-      const parseUTC = (dateStr) => {
-        if (!dateStr) return null;
-        return new Date(dateStr.includes("Z") || dateStr.includes("+") ? dateStr : dateStr + "Z");
-      };
       const extractLei = (text) => {
         const matches = String(text ?? "").match(/\d+(?:[.,]\d+)?/g);
         if (!matches) return 0;
@@ -1227,28 +1296,6 @@
           });
         }
 
-        if (alertMetrics.generatorState === "on") {
-          next.push({
-            id: "generator",
-            count: "!",
-            label: "Generator pornit",
-            detail: `Start: ${alertMetrics.generatorStart}`,
-            icon: "zap",
-            level: "gen_on",
-            url: "modules/formulare/generator.html",
-          });
-        } else if (alertMetrics.generatorState === "off") {
-          next.push({
-            id: "generator",
-            count: "✓",
-            label: "Generator oprit",
-            detail: `Ultima sesiune: ${alertMetrics.generatorDuration || "N/A"}`,
-            icon: "zap-off",
-            level: "gen_off",
-            url: "modules/formulare/generator.html",
-          });
-        }
-
         alerts.length = 0;
         alerts.push(...next);
 
@@ -1264,8 +1311,6 @@
         neutral: { glow: glowMap.primary, ring: "border-border hover:border-primary/40", chip: "bg-secondary text-muted-foreground", count: "text-foreground", anim: "" },
         critical: { glow: glowMap.critical, ring: "border-destructive/40 hover:border-destructive/70", chip: "bg-destructive/15 text-destructive", count: "text-destructive", anim: "animate-neon" },
         warning: { glow: glowMap.warning, ring: "border-warning/40 hover:border-warning/70", chip: "bg-warning/15 text-warning", count: "text-warning", anim: "animate-neon" },
-        gen_on: { glow: glowMap.critical, ring: "border-destructive/40 border-l-4 border-l-destructive hover:border-destructive/70", chip: "bg-destructive/15 text-destructive", count: "text-destructive", anim: "animate-neon" },
-        gen_off: { glow: glowMap.success, ring: "border-border border-l-4 border-l-success hover:border-success/40", chip: "bg-success/15 text-success", count: "text-success", anim: "" },
       };
 
       /* ---------------- RENDER ---------------- */
@@ -1453,7 +1498,7 @@
           document.getElementById("heroGrid").innerHTML = filteredHeroCards.map(heroCardHTML).join("");
           document.getElementById("birouGrid").innerHTML = filteredBirouCards.map(cardHTML).join("");
           document.getElementById("serviceGrid").innerHTML = filteredServiceCards.map(cardHTML).join("");
-          document.getElementById("alertGrid").innerHTML = alerts.map(alertHTML).join("");
+          document.getElementById("dynamicAlertCards").innerHTML = alerts.map(alertHTML).join("");
 
           toggleSectionVisibility("detailingSection", filteredHeroCards.length > 0);
           toggleSectionVisibility("birouSection", filteredBirouCards.length > 0);
@@ -1674,42 +1719,6 @@
         }
       }
 
-      function formatDateTime(iso) {
-        if (!iso) return "N/A";
-        const d = parseUTC(iso);
-        const pad = (n) => n.toString().padStart(2, "0");
-        const today = new Date();
-        if (d.getDate() === today.getDate() && d.getMonth() === today.getMonth()) {
-          return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-        }
-        return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      }
-
-      /* Păstrează starea și ultima sesiune a generatorului în Centrul de Alerte. */
-      async function loadGeneratorBadge() {
-        const { data, error } = await sb.from("generator_logs").select("*").order("id", { ascending: false });
-        if (error) {
-          return;
-        }
-
-        const running = data.find((l) => l.ora_start && !l.ora_stop);
-        const lastLog = data[0];
-
-        alertMetrics.generatorState = running ? "on" : "off";
-        if (running) {
-          alertMetrics.generatorStart = formatDateTime(running.ora_start);
-        } else if (lastLog && lastLog.ora_start && lastLog.ora_stop) {
-          const start = parseUTC(lastLog.ora_start);
-          const stop = parseUTC(lastLog.ora_stop);
-          const mins = Math.floor((stop - start) / 60000);
-          const h = Math.floor(mins / 60);
-          const m = mins % 60;
-          alertMetrics.generatorDuration = h > 0 ? `${h}h ${m}m` : `${m}m`;
-        } else {
-          alertMetrics.generatorDuration = "N/A";
-        }
-      }
-
       /* Contoare exacte sub RLS, fără a încărca solicitările sau piesele. */
       async function loadSolicitariDezmembrariBadge() {
         alertMetrics.solicitariNepreluate = null;
@@ -1812,7 +1821,6 @@
       async function loadAllBadges() {
         await Promise.all([
           loadAdminAnnouncement().catch(e => console.warn("loadAdminAnnouncement failed:", e)),
-          loadGeneratorBadge().catch(e => console.warn("loadGeneratorBadge failed:", e)),
           loadSolicitariDezmembrariBadge().catch(e => console.warn("loadSolicitariDezmembrariBadge failed:", e)),
           loadContracteBadge().catch(e => console.warn("loadContracteBadge failed:", e)),
           loadDezmembrariBadge().catch(e => console.warn("loadDezmembrariBadge failed:", e)),
@@ -2072,7 +2080,6 @@
       window.addEventListener("resize", initMarquee);
 
       sb.channel("dashboard_badges")
-        .on("postgres_changes", { event: "*", schema: "public", table: "generator_logs" }, refreshDashboard)
         .on("postgres_changes", { event: "*", schema: "public", table: "admin_announcements" }, refreshDashboard)
         .on("postgres_changes", { event: "*", schema: "public", table: "contracte" }, refreshDashboard)
         .on("postgres_changes", { event: "*", schema: "public", table: "dezmembrari_items" }, refreshDashboard)
@@ -2259,5 +2266,197 @@ checkNotifications();
 
   <!-- Autodeconectare după inactivitate -->
   <script src="/js/session-timeout.js?v=20261017-drafts"></script>
+
+  <!-- Modal de telemetrie cu două coloane pe ecrane late și derulare pe mobil. -->
+  <dialog id="batteryDetails" aria-labelledby="batteryDetailsTitle"
+    class="m-auto w-[calc(100%-2rem)] max-w-2xl max-h-[calc(100dvh-2rem)] overflow-hidden rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl shadow-black/60">
+    <div class="flex max-h-[calc(100dvh-2rem-2px)] flex-col p-4 sm:p-6">
+      <div class="mb-4 flex shrink-0 items-center justify-between gap-3">
+        <h2 id="batteryDetailsTitle" class="text-xl font-bold tracking-tight">Baterii service</h2>
+        <form method="dialog">
+          <button type="submit" autofocus aria-label="Închide detaliile bateriilor"
+            class="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+            <i data-lucide="x" aria-hidden="true" class="size-5"></i>
+          </button>
+        </form>
+      </div>
+      <div class="min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
+        <p id="batteryRefreshError" role="status" hidden class="mb-3 text-sm text-warning">Actualizarea datelor a eșuat.</p>
+        <p id="batteryCombinedPower" hidden class="mb-3 text-sm font-semibold text-primary"></p>
+        <div id="batteryReadings" class="grid gap-3 sm:grid-cols-2"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    const startBatteryMonitoring = (() => {
+      /* Configurația bateriilor și intervalele de actualizare. */
+      const batteries = [{ id: 1, name: "15sep2026" }, { id: 2, name: "csn1" }];
+      const refreshMs = 120_000;
+      const staleMs = 300_000;
+      const batteryCard = document.getElementById("batteryCard");
+      const levels = document.getElementById("batteryLevels");
+      const modal = document.getElementById("batteryDetails");
+      const readings = document.getElementById("batteryReadings");
+      const combinedPower = document.getElementById("batteryCombinedPower");
+      const refreshError = document.getElementById("batteryRefreshError");
+      const numberFormat = new Intl.NumberFormat("ro-RO", { maximumFractionDigits: 2 });
+      const powerFormat = new Intl.NumberFormat("ro-RO", { maximumFractionDigits: 3 });
+      const dateFormat = new Intl.DateTimeFormat("ro-RO", { dateStyle: "short", timeStyle: "medium" });
+      let rows = [];
+      let active = false;
+      let fetching = false;
+      let failed = false;
+      let pollTimer;
+      let staleTimer;
+
+      /* Formatarea telemetriei păstrează zerourile reale și valorile lipsă afișate ca liniuță. */
+      function number(value) {
+        if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : null;
+      }
+
+      function measure(value, unit, scale = 1, format = numberFormat) {
+        const parsed = number(value);
+        return parsed === null ? "—" : `${format.format(parsed * scale)} ${unit}`;
+      }
+
+      function batteryState(battery, now) {
+        const row = rows.find(item => Number(item.id) === battery.id);
+        const updated = Date.parse(row?.updated_at);
+        const fresh = Number.isFinite(updated) && now - updated <= staleMs;
+        const available = fresh && row?.online === true;
+        const soc = available ? number(row.soc) : null;
+        const current = available ? number(row.current) : null;
+        let label = "Stare indisponibilă";
+        let symbol = "—";
+        let tone = "text-muted-foreground";
+        if (row?.online === false) {
+          label = "Deconectată";
+        } else if (row && !fresh) {
+          label = "Date expirate";
+        } else if (current !== null && current > 0.5) {
+          [label, symbol, tone] = ["În încărcare", "↑", "text-success"];
+        } else if (current !== null && current < -0.5) {
+          [label, symbol, tone] = ["În descărcare", "↓", "text-destructive"];
+        } else if (current !== null) {
+          label = "În repaus";
+        }
+        return { ...battery, row, updated, available, soc, label, symbol, tone };
+      }
+
+      function render() {
+        const now = Date.now();
+        const states = batteries.map(battery => batteryState(battery, now));
+
+        /* Două rânduri aliniate, cu procentul centrat în pictogramă. */
+        levels.innerHTML = states.map(({ name, soc, available, label, symbol, tone }) => `
+          <span class="contents">
+            <span class="font-semibold text-foreground">${name}</span>
+            <span class="battery-gauge ${soc === null ? "text-muted-foreground" : "text-primary"}">
+              <span aria-hidden="true" class="battery-gauge-fill" style="width:${soc === null ? 0 : Math.max(0, Math.min(100, soc))}%"></span>
+              <span class="relative whitespace-nowrap text-[11px] font-semibold leading-none tabular-nums text-foreground">${soc === null ? "—" : `${numberFormat.format(soc)}%`}</span>
+            </span>
+            <span role="img" aria-label="${available ? label : "Indisponibil"}" title="${label}" class="text-center text-base font-bold leading-none ${tone}">${available ? symbol : "×"}</span>
+          </span>`).join("");
+
+        if (modal.open) {
+          /* Telemetria fiecărei baterii și puterea netă semnată a celor două. */
+          readings.innerHTML = states.map(({ name, row, updated, available, soc, label, tone }) => {
+            const live = available ? row : {};
+            const metrics = [
+              ["Tensiune", measure(live.voltage, "V")],
+              ["Curent", measure(live.current, "A")],
+              ["Putere", measure(live.power, "W")],
+              ["Temperatură", measure(live.temperature, "°C")],
+              ["Capacitate rămasă", measure(live.remaining_capacity, "Ah")],
+              ["Diferență tensiune celule", measure(live.cell_delta, "mV", 1000)],
+              ["Conexiune", row?.online === true ? "Online" : row?.online === false ? "Offline" : "—"],
+              ["Ultima actualizare", Number.isFinite(updated) ? dateFormat.format(updated) : "—"],
+            ];
+            return `
+              <section class="min-w-0 rounded-xl border border-border bg-background/60 p-3 sm:p-4">
+                <h3 class="font-semibold">${name}<span class="ml-2 tabular-nums text-primary">${measure(soc, "%")}</span></h3>
+                <p class="mb-3 text-sm ${tone}">${label}</p>
+                <dl class="space-y-2 text-xs">
+                  ${metrics.map(([title, value]) => `<div class="flex justify-between gap-3">
+                    <dt class="text-muted-foreground">${title}</dt>
+                    <dd class="shrink-0 text-right tabular-nums">${value}</dd>
+                  </div>`).join("")}
+                </dl>
+              </section>`;
+          }).join("");
+          const powers = states.map(({ available, row }) => available ? number(row.power) : null);
+          combinedPower.hidden = powers.some(power => power === null);
+          combinedPower.textContent = combinedPower.hidden ? "" :
+            `Putere netă totală: ${measure(powers[0] + powers[1], "kW", 0.001, powerFormat)}`;
+          refreshError.hidden = !failed;
+        }
+
+        /* Expiră nivelurile la pragul de 5 minute, inclusiv între două cereri. */
+        clearTimeout(staleTimer);
+        const expiry = Math.min(...states.filter(state => state.available).map(state => state.updated + staleMs + 1));
+        if (active && !document.hidden && Number.isFinite(expiry)) {
+          staleTimer = setTimeout(render, Math.max(0, expiry - now));
+        }
+      }
+
+      /* Preia ambele rânduri din public.bms_status prin clientul folosit la autentificare. */
+      async function refresh() {
+        if (!active || document.hidden || fetching) return;
+        fetching = true;
+        try {
+          const { data, error } = await supabaseClient.from("bms_status")
+            .select("id,soc,voltage,current,power,temperature,remaining_capacity,cell_delta,online,updated_at")
+            .in("id", batteries.map(battery => battery.id));
+          if (error) throw error;
+          if (!active) return;
+          rows = data ?? [];
+          failed = false;
+        } catch {
+          if (active) failed = true;
+        } finally {
+          fetching = false;
+          if (active) render();
+        }
+      }
+
+      /* Un singur interval de citire, activ doar cât pagina este vizibilă. */
+      function syncVisibility() {
+        clearInterval(pollTimer);
+        clearTimeout(staleTimer);
+        if (!active || document.hidden) return;
+        render();
+        void refresh();
+        pollTimer = setInterval(refresh, refreshMs);
+      }
+
+      /* Butonul, Escape și clicul pe fundal folosesc dialogul nativ. */
+      batteryCard.addEventListener("click", () => {
+        if (!modal.open) modal.showModal();
+        render();
+        void refresh();
+      });
+      modal.addEventListener("click", event => {
+        if (event.target === modal) modal.close();
+      });
+      document.addEventListener("visibilitychange", syncVisibility);
+      window.addEventListener("hub:before-signout", () => {
+        active = false;
+        rows = [];
+        failed = false;
+        syncVisibility();
+        render();
+      });
+      render();
+
+      return () => {
+        if (active) return;
+        active = true;
+        syncVisibility();
+      };
+    })();
+  </script>
   </body>
 </html>
