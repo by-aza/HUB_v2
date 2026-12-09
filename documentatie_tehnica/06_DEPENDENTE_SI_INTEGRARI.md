@@ -138,6 +138,12 @@ dependențele căutării comune sau ale alertelor live. Delimitarea actuală est
 în [02, §2](02_MODULE.md#2-nucleu-și-autentificare); matricea din arhiva de mai jos
 rămâne o descriere istorică.
 
+## Monitorizare baterii service — 09.12.2026
+
+Pentru traseul BLE–HTTPS–Supabase, rolul opțional al Home Assistant și
+dovezile privind funcționarea independentă de HOMELAB și Tailscale, vezi
+[Monitorizare baterii service](25_MONITORIZARE_BATERII.md#1-hardware-și-culegerea-datelor).
+
 ---
 
 ## Arhivă documentară — stări și planuri anterioare

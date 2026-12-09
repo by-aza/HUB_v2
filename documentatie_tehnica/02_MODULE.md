@@ -23,7 +23,7 @@ Confirmările de test LAB/producție datate din corp sunt dovezi istorice distin
 |---|---|---|---|
 | Login | `modules/admin/login.html` | autentificare prin email sau poreclă; redirecționare pe rol | `auth_profiles` S; Supabase Auth sign-in; `audit_logs` I prin helper |
 | Resetare parolă | `modules/admin/resetare-parola.html` | finalizează sesiunea de recovery Supabase | Supabase Auth U parolă |
-| Dashboard HUB | `index.html` | navigare, alerte live (Centru de Alerte, Detailing, Constatări), căutare globală | S din `auth_profiles`, `admin_announcements`, `generator_logs`, `stoc_view_curent`, `contracte`, `dezmembrari_items`, `detailing`, `constatari`; `devize` prin head count pentru verificarea conexiunii; citiri suplimentare la căutare prin helperul comun din `modules/manager/manager.js` |
+| Dashboard HUB | `index.html` | navigare, alerte live (Centru de Alerte, Detailing, Constatări), monitorizare baterii, căutare globală | S din `auth_profiles`, `admin_announcements`, `bms_status`, `contracte`, `dezmembrari_items`, `dezmembrari_solicitari`, `detailing`, `constatari`; `devize` prin head count pentru verificarea conexiunii; citiri suplimentare la căutare prin helperul comun din `modules/manager/manager.js`, inclusiv `stoc_view_curent` |
 | Timeout sesiune | `js/session-timeout.js` | logout după 30 minute pentru non-Admin | `auth_profiles` S; Supabase Auth sign-out |
 | Audit comun | `js/audit.js` | expune `addAuditLog` | `audit_logs` I |
 
@@ -46,6 +46,12 @@ Au fost eliminate valorile live și interogările/abonările folosite exclusiv p
 aceste carduri; citirile comune cu alertele și căutarea globală sunt păstrate.
 Căutarea poate citi în continuare devize, avansuri, plăți, AWB și flotă, conform
 permisiunilor; eliminarea contoarelor nu elimină aceste dependențe.
+
+Din 09.12.2026, în checkout-ul local, „Baterii service” înlocuiește
+alerta Generator din Centru de Alerte Directe. Cardul deschide dialogul
+cu telemetrie și citește `bms_status` prin polling după autentificare.
+Detaliile UI, hardware și limitele verificării sunt în
+[Monitorizare baterii service](25_MONITORIZARE_BATERII.md).
 
 Butonul „AI Chat” din header a fost eliminat. Data/ora, notificările, utilizatorul,
 statusul online, grila și responsive-ul existente sunt păstrate. Noul card

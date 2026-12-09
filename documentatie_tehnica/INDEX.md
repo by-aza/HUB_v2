@@ -23,7 +23,7 @@ rezultatele sale din 21.10.2026 rămân istorice. Autorizarea funcțională RLS,
 rolurile de business, compatibilitatea frontendului publicat și comportamentul
 în browser rămân **NEEDS_REVIEW**.
 
-Inventar: 32 de fișiere Markdown sub acest director, inclusiv indexul. Căile din
+Inventar: 33 de fișiere Markdown sub acest director, inclusiv indexul. Căile din
 inventar sunt relative la rădăcina repository-ului; linkurile sunt relative la
 acest fișier. Artefactele istorice absente sunt indicate prin căi în cod inline,
 fără linkuri locale spre fișiere inexistente.
@@ -72,6 +72,7 @@ Numerele din tabel sunt linkuri către fișierele complete din inventarul de mai
 | Clienți & Notificări | [24](24_CLIENTI_NOTIFICARI.md), [02](02_MODULE.md), [03](03_SUPABASE.md) | Canonic C&N: flux clienți/vehicule, avansuri, termene, istoric service, șabloane și limite live |
 | Solicitări Dezmembrări | [Modul](02_MODULE.md#73-solicitări-dezmembrări), [flux și WhatsApp](05_FLUXURI_PRINCIPALE.md#solicitări-dezmembrări), [acces](04_ROLURI_SI_ACCES.md#acces-la-solicitări-dezmembrări), [date și Realtime](03_SUPABASE.md#solicitări-dezmembrări) | Registrul are propria pagină și propriile RPC-uri. |
 | HUB Web Push | [Integrare](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push), [date și RPC](03_SUPABASE.md#date-și-rpc-pentru-hub-web-push), [TODO](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare) | Abonamente, worker, evenimente, remindere și izolare Preview/Production. |
+| Monitorizare baterii service | [Integrare și recuperare](25_MONITORIZARE_BATERII.md), [contract Supabase și surse de producție](03_SUPABASE.md#monitorizare-baterii-service--09122026) | Cardul și dialogul din `index.html`, ESP32/ESPHome, tabelul `bms_status` și funcția `bms-update`. |
 | Logout local și login | [Autentificare](04_ROLURI_SI_ACCES.md#autentificare-și-logout-local), [TODO](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare) | Domeniul sesiunii, atributele autocomplete și probele rămase. |
 | Manager Dashboard | [18 redesign](18_MANAGER_DASHBOARD_REDESIGN.md), [19](19_MANAGER_V2_FISIERE_DEPLOY.md), [09](09_MATRICE_ACCES.md); [15](15_OPTIMIZARI_IMPLEMENTATE.md) pentru performanță | Sursele active din modules/manager/ și integrarea HUB; nu prototipul obsolete |
 | Evidență Facturi & Piese | [Plan/stadiu candidat](evidenta_piese/PLAN_EVIDENTA_PIESE.md), [handoff](../HANDOFF_CODEX.md), [02](02_MODULE.md), [03](03_SUPABASE.md) | Transfer local efectuat; backend EP instalat/verificat read-only, acceptanță browser restantă |
@@ -97,6 +98,7 @@ Numerele din tabel sunt linkuri către fișierele complete din inventarul de mai
 | [documentatie_tehnica/01_ARHITECTURA.md](01_ARHITECTURA.md) | REFERENCE | Arhitectură statică locală reconciliată; arborele LAB și stările DB din corp sunt istorice, fără inventar live nou. |
 | [documentatie_tehnica/02_MODULE.md](02_MODULE.md) | NEEDS_REVIEW | Inventar de module, inclusiv Solicitări Dezmembrări și punctele sale de intrare. Probe DB EP în 03, validări Solicitări în 08. |
 | [documentatie_tehnica/24_CLIENTI_NOTIFICARI.md](24_CLIENTI_NOTIFICARI.md) | CURRENT | Referință tehnică și canonică pentru modulul Clienți & Notificări: arhitectură, fluxuri, tabele Supabase, avansuri, termene, limite și diferențiere stare live vs. demo. |
+| [documentatie_tehnica/25_MONITORIZARE_BATERII.md](25_MONITORIZARE_BATERII.md) | CURRENT | Cardul „Baterii service” și dialogul din `index.html`, ESP32/ESPHome, recuperare și limite ale verificării din 09.12.2026. Contractul de producție este în 03. |
 
 ### UI și sistem vizual
 
@@ -109,7 +111,7 @@ Numerele din tabel sunt linkuri către fișierele complete din inventarul de mai
 | Cale exactă | Statut | Conținut și limite |
 |---|---|---|
 | [documentatie_tehnica/22_STADIU_RLS_SI_DIRECTIE_SIMPLITATE.md](22_STADIU_RLS_SI_DIRECTIE_SIMPLITATE.md) | NEEDS_REVIEW | Actualizare RLS EP verificată read-only la 05.11; catalogul general la 03.11 din auditul furnizat; comparația LAB din 21.10 este istorică. Autorizarea efectivă și frontendul publicat rămân NEEDS_REVIEW. |
-| [documentatie_tehnica/03_SUPABASE.md](03_SUPABASE.md) | NEEDS_REVIEW | Contractele versionate pentru Solicitări Dezmembrări și Push, verificările live datate pentru EP și catalogul istoric. |
+| [documentatie_tehnica/03_SUPABASE.md](03_SUPABASE.md) | NEEDS_REVIEW | Contractele pentru Baterii service, Solicitări Dezmembrări și Push, verificările live datate pentru EP și catalogul istoric. |
 | [documentatie_tehnica/04_ROLURI_SI_ACCES.md](04_ROLURI_SI_ACCES.md) | NEEDS_REVIEW | Roluri, bife, acces la Solicitări Dezmembrări, login și logout local. Validările noi sunt consemnate în 08. |
 | [documentatie_tehnica/09_MATRICE_ACCES.md](09_MATRICE_ACCES.md) | NEEDS_REVIEW | Matrice S/I/U/D extrasă din politici la 21.10, citiri contextuale și limite; vechile propuneri sunt arhivate. Necesită catalog actual înainte de schimbări. |
 | [documentatie_tehnica/10_PLAN_RLS.md](10_PLAN_RLS.md) | HISTORICAL | Registru istoric RLS; cele zece directoare de pachete SQL/rollback lipsesc din acest checkout. Căile se păstrează ca referințe indisponibile, fără reexecuție. |
@@ -176,6 +178,9 @@ Numerele din tabel sunt linkuri către fișierele complete din inventarul de mai
 
 ## Subfoldere și materiale care nu sunt Markdown
 
+- [documentatie_tehnica/monitorizare_baterii/surse_productie/](monitorizare_baterii/surse_productie/)
+  păstrează SQL-ul migrării și sursa Edge Function recuperate din producție.
+  Proveniența fiecărui fișier este în [03](03_SUPABASE.md#surse-de-producție-arhivate-local).
 - [documentatie_tehnica/evidenta_piese/](evidenta_piese/) conține planul indexat mai sus
   și [referinte/demo2_claude.html](evidenta_piese/referinte/demo2_claude.html) — **PROTOTYPE**:
   pagină „Evidență Piese v2 · Demo 2”, cu stiluri și script proprii, referință UX.
