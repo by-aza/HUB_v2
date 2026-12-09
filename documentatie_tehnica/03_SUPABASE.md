@@ -1,5 +1,86 @@
 # Integrarea Supabase
 
+## Monitorizare baterii service — 09.12.2026
+
+Contract verificat doar în citire în producție, în proiectul
+`HUB_Service_Auto` (`xyovkxmtbvgcwavuyxxu`). Pentru dispozitiv, interfață
+și recuperare, vezi [Monitorizare baterii service](25_MONITORIZARE_BATERII.md).
+
+### Tabelul `public.bms_status`
+
+| Coloană | Tip | Acceptă `NULL` | Implicit | Semnificație |
+|---|---|---|---|---|
+| `id` | `smallint` | Nu | — | ID logic, `1` sau `2` |
+| `soc` | `numeric` | Da | — | Starea de încărcare (%) |
+| `voltage` | `numeric` | Da | — | Tensiune (V) |
+| `current` | `numeric` | Da | — | Curent semnat (A) |
+| `power` | `numeric` | Da | — | Putere semnată (W) |
+| `temperature` | `numeric` | Da | — | Temperatură (°C) |
+| `remaining_capacity` | `numeric` | Da | — | Capacitate rămasă (Ah) |
+| `cell_delta` | `numeric` | Da | — | Diferența tensiunilor celulelor (V) |
+| `online` | `boolean` | Nu | `false` | Stare raportată de dispozitiv |
+| `updated_at` | `timestamptz` | Da | — | Momentul atribuit de funcție la recepție |
+
+Catalogul confirmă cheia primară `bms_status_pkey` pe `id`, constrângerea
+`bms_status_id_check` pentru `id IN (1, 2)` și
+`bms_status_soc_check` pentru `soc BETWEEN 0 AND 100`. Migrația
+inițializează două rânduri permanente, cu ID-urile 1 și 2. Cele două
+rânduri sunt actualizate prin upsert pe `id`, fără acumulare de istoric.
+
+### RLS și granturi
+
+- RLS este activ, fără `FORCE ROW LEVEL SECURITY`. Singura politică
+  observată este `bms_status_read`, permisivă, `FOR SELECT TO authenticated
+  USING (true)`. Rolul `authenticated` are numai grantul `SELECT` pe tabel.
+  Catalogul nu arată granturi pentru `PUBLIC` sau `anon`.
+- Migrația acordă explicit rolului `service_role` drepturile `SELECT`,
+  `INSERT` și `UPDATE`. Catalogul live arată și `DELETE`, `TRUNCATE`,
+  `REFERENCES` și `TRIGGER` pentru acest rol. Fluxul Edge folosește
+  upsert. Diferența de granturi este o observație de catalog.
+- Autorizarea citirii prin API cu o sesiune reală HUB rămâne
+  **NEEDS_REVIEW**. Codul frontend folosește clientul de sesiune existent.
+
+### Edge Function `bms-update`
+
+Funcția este `ACTIVE`, versiunea 2, cu `verify_jwt=false` în metadatele
+de producție. Autentifică dispozitivul la fiecare `POST`
+`/functions/v1/bms-update` cu headerul `x-bms-token`. Funcția cere ca
+secretul de server `BMS_DEVICE_TOKEN` să aibă cel puțin 32 de caractere
+și compară digesturile SHA-256 ale tokenurilor. Accesul de scriere la Data
+API folosește variabilele de server `SUPABASE_URL` și
+`SUPABASE_SERVICE_ROLE_KEY`.
+
+Corpul este un tablou JSON cu exact două obiecte și ID-urile numerice
+`1` și `2`. Fiecare obiect include `online` boolean. Pentru o baterie
+online, funcția cere valori numerice finite pentru toate cele șapte
+câmpuri de telemetrie și SOC în intervalul 0–100. Pentru o baterie offline
+scrie `NULL` în câmpurile de telemetrie. Ambele rânduri primesc același
+`updated_at` din ceasul funcției. Scrierea se face într-o singură cerere
+PostgREST cu `on_conflict=id`, `resolution=merge-duplicates` și
+`return=minimal`.
+
+| Cod din handler | Condiție |
+|---|---|
+| `200` | Upsert reușit |
+| `400` | JSON sau date invalide. Handlerul prinde și excepțiile din blocul de procesare și răspunde cu `invalid request`. |
+| `401` | Tokenul din header lipsește sau nu corespunde |
+| `405` | Metodă diferită de `POST` |
+| `413` | Corpul citit ca text depășește limita `raw.length` de 4.096 |
+| `502` | Data API a răspuns cu un status de eroare la upsert |
+| `503` | Secretul dispozitivului lipsește, e prea scurt sau lipsesc variabilele Supabase de server |
+
+### Surse de producție arhivate local
+
+- [Migrația `20261209083924_create_bms_status.sql`](monitorizare_baterii/surse_productie/20261209083924_create_bms_status.sql)
+  provine din instrucțiunea stocată în registrul `supabase_migrations.schema_migrations`.
+- [`bms-update/index.ts`, versiunea 2](monitorizare_baterii/surse_productie/bms-update/index.ts)
+  provine din exportul funcției active prin integrarea Supabase. Configurația
+  gateway `verify_jwt=false` este confirmată separat de metadatele funcției.
+
+Copiile păstrează textul exportat. Directorul de arhivă se află în
+documentație, în afara directoarelor folosite de CLI pentru aplicarea
+migrațiilor și publicarea funcțiilor.
+
 ## Solicitări Dezmembrări
 
 [Migrarea registrului](../supabase/migrations/20261204213328_dezmembrari_solicitari.sql)

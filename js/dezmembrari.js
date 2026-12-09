@@ -306,7 +306,7 @@ function mapDezmembrariItem(row) {
     vin: row.vin || "",
     brand: row.marca || "",
     model: row.model || "",
-    year: row.an_fabricatie ? String(row.an_fabricatie) : "",
+    year: String(row.an_fabricatie ?? ""),
     fuel: row.combustibil || "",
     engineCode: row.cod_motor || "",
     gearbox: [row.cod_cutie, row.tip_cutie].filter(Boolean).join(" · "),
@@ -2075,6 +2075,7 @@ function field(label, value, options = {}) {
     selectOptions = statusLabels,
     inputMode = "",
     fieldName = "",
+    placeholder = "",
   } = options;
   const classes = `dez-field ${full ? "dez-field-full" : ""}`;
   const safeValue = escapeHtml(value);
@@ -2100,7 +2101,8 @@ function field(label, value, options = {}) {
     `;
   }
 
-  const control = `<input class="dez-control" id="${id}" value="${safeValue}" ${inputMode ? `inputmode="${inputMode}"` : ""}>`;
+  /* câmp text cu exemplu opțional pentru formatul valorii */
+  const control = `<input type="text" class="dez-control" id="${id}" value="${safeValue}" ${inputMode ? `inputmode="${inputMode}"` : ""}${placeholder ? ` placeholder="${escapeHtml(placeholder)}"` : ""}>`;
   return `
     <label class="${classes}" ${fieldAttribute}>
       <span>${label}</span>
@@ -2129,7 +2131,7 @@ function buildUpdatePayload(form) {
   const itemType = form.querySelector("#typeSelect").value;
   const visibleFields = new Set(fieldsByItemType[itemType] || fieldsByItemType.part);
   const fieldValue = (fieldName, selector) => visibleFields.has(fieldName) ? valueOrNull(selector) : null;
-  const yearValue = valueOrNull("#yearInput");
+  const yearValue = fieldValue("year", "#yearInput");
   const priceValue = valueOrNull("#priceInput");
   const normalizedPrice = priceValue?.replace(",", ".") ?? null;
 
@@ -2137,8 +2139,12 @@ function buildUpdatePayload(form) {
     throw new Error("Denumirea piesei este obligatorie pentru tipul Altă piesă.");
   }
 
-  if (yearValue !== null && !/^\d{4}$/.test(yearValue)) {
-    throw new Error("Anul fabricației trebuie să conțină 4 cifre.");
+  /* validează anul sau perioada și păstrează valoarea ca text */
+  if (yearValue !== null) {
+    const [firstYear, lastYear = firstYear] = yearValue.split("-");
+    if (!/^\d{4}(?:-\d{4})?$/.test(yearValue) || firstYear < "1950" || lastYear > "2100" || firstYear > lastYear) {
+      throw new Error("Introdu un an sau o perioadă în ordine crescătoare, între 1950 și 2100 (ex. 2005 sau 2001-2008).");
+    }
   }
   if (normalizedPrice !== null && (!Number.isFinite(Number(normalizedPrice)) || Number(normalizedPrice) < 0)) {
     throw new Error("Prețul trebuie să fie un număr valid, mai mare sau egal cu zero.");
@@ -2150,7 +2156,7 @@ function buildUpdatePayload(form) {
     vin: fieldValue("vin", "#vinInput"),
     marca: fieldValue("brand", "#brandInput"),
     model: fieldValue("model", "#modelInput"),
-    an_fabricatie: visibleFields.has("year") && yearValue !== null ? Number(yearValue) : null,
+    an_fabricatie: yearValue,
     combustibil: fieldValue("fuel", "#fuelInput"),
     cod_motor: fieldValue("engineCode", "#engineCodeInput"),
     cod_cutie: fieldValue("gearboxCode", "#gearboxCodeInput"),
@@ -2378,7 +2384,7 @@ function renderDetail() {
       ${field("VIN / Serie caroserie", item.vin, { full: true, isVin: true, id: "vinInput", fieldName: "vin" })}
       ${field("Marcă", item.brand, { id: "brandInput", fieldName: "brand" })}
       ${field("Model", item.model, { id: "modelInput", fieldName: "model" })}
-      ${field("An fabricație", item.year, { id: "yearInput", inputMode: "numeric", fieldName: "year" })}
+      ${field("An / perioadă fabricație", item.year, { id: "yearInput", fieldName: "year", placeholder: "Ex: 2005 sau 2001-2008" })}
       ${field("Combustibil", item.fuel, { id: "fuelInput", fieldName: "fuel" })}
       ${field("Cod motor", item.engineCode, { id: "engineCodeInput", fieldName: "engineCode" })}
       ${field("Cod cutie", item.gearboxCode, { id: "gearboxCodeInput", fieldName: "gearboxCode" })}
