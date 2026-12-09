@@ -401,6 +401,15 @@
         opacity: 0.3;
       }
 
+      /* Puls discret pentru nivelul critic, activ doar când mișcarea este permisă. */
+      @media (prefers-reduced-motion: no-preference) {
+        .battery-gauge-critical {
+          --glow-soft: rgba(239, 71, 87, 0);
+          --glow-strong: rgba(239, 71, 87, 0.25);
+          animation: neon-pulse 2.4s ease-in-out infinite;
+        }
+      }
+
       /* Fundalul modalului și blocarea derulării paginii. */
       #batteryDetails::backdrop {
         background: rgba(20, 22, 28, 0.8);
@@ -2355,6 +2364,15 @@ checkNotifications();
         return { ...battery, row, updated, available, soc, label, symbol, tone };
       }
 
+      /* Culoarea pictogramei urmează SOC-ul disponibil, separat de sensul curentului. */
+      function batteryGaugeTone(soc) {
+        if (soc === null) return "text-muted-foreground";
+        if (soc > 50) return "text-primary";
+        if (soc > 20) return "text-warning";
+        if (soc > 10) return "text-destructive";
+        return "text-destructive battery-gauge-critical";
+      }
+
       function render() {
         const now = Date.now();
         const states = batteries.map(battery => batteryState(battery, now));
@@ -2363,7 +2381,7 @@ checkNotifications();
         levels.innerHTML = states.map(({ name, soc, available, label, symbol, tone }) => `
           <span class="contents">
             <span class="font-semibold text-foreground">${name}</span>
-            <span class="battery-gauge ${soc === null ? "text-muted-foreground" : "text-primary"}">
+            <span class="battery-gauge ${batteryGaugeTone(soc)}">
               <span aria-hidden="true" class="battery-gauge-fill" style="width:${soc === null ? 0 : Math.max(0, Math.min(100, soc))}%"></span>
               <span class="relative whitespace-nowrap text-[11px] font-semibold leading-none tabular-nums text-foreground">${soc === null ? "—" : `${numberFormat.format(soc)}%`}</span>
             </span>
