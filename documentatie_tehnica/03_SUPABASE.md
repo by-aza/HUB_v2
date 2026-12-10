@@ -42,8 +42,8 @@ rânduri sunt actualizate prin upsert pe `id`, fără acumulare de istoric.
 
 ### Edge Function `bms-update`
 
-Funcția este `ACTIVE`, versiunea 2, cu `verify_jwt=false` în metadatele
-de producție. Autentifică dispozitivul la fiecare `POST`
+La verificarea din 09.12.2026, funcția era `ACTIVE`, versiunea 2, cu
+`verify_jwt=false` în metadatele de producție. Autentifică dispozitivul la fiecare `POST`
 `/functions/v1/bms-update` cu headerul `x-bms-token`. Funcția cere ca
 secretul de server `BMS_DEVICE_TOKEN` să aibă cel puțin 32 de caractere
 și compară digesturile SHA-256 ale tokenurilor. Accesul de scriere la Data
@@ -80,6 +80,43 @@ PostgREST cu `on_conflict=id`, `resolution=merge-duplicates` și
 Copiile păstrează textul exportat. Directorul de arhivă se află în
 documentație, în afara directoarelor folosite de CLI pentru aplicarea
 migrațiilor și publicarea funcțiilor.
+
+### Bază verificată pentru rollback — 10.12.2026
+
+Exportul read-only al funcției active din `HUB_Service_Auto` a arătat
+versiunea **3**, cu `verify_jwt=false`. Fișierul exportat este identic
+octet cu octet cu copia de mai sus, arhivată inițial ca versiunea 2.
+SHA-256 al fișierului sursă este
+`4485d9367f84827d24f3a020408ff9f3d890b2cb6cf16d1d5a35cb55737e2b6a`.
+Înainte de migrare, catalogul read-only a confirmat prezența
+`public.bms_status` și absența schemei și RPC-urilor de alertare.
+
+### Starea alertelor Telegram
+
+Migrația este înregistrată în producție ca `20261210181428`. Catalogul
+live a confirmat cheia primară, constrângerile, cele șase rânduri
+inițiale, RLS și granturile celor două RPC-uri.
+
+[Migrația de alertare](../supabase/migrations/20261210181428_bms_telegram_alerts.sql)
+definește `bms_alert_internal.alert_state`, cu șase rânduri și cheie primară
+`(battery_id, threshold)`. Tabelul păstrează ultimul timestamp procesat,
+SOC-ul care a declanșat o alertă în așteptare, confirmarea livrării și
+identificatorul revendicării temporare cu expirare la 60 de secunde.
+Schema și tabelul sunt inaccesibile rolurilor din Data API prin granturi
+directe. Tabelul are RLS activ.
+
+- `public.bms_claim_alerts(integer, numeric, timestamptz)` blochează
+  rândurile bateriei cu `FOR UPDATE` în aceeași ordine, ignoră timestampurile
+  mai vechi decât ultimul procesat și returnează numai pragurile revendicate
+  de apelul curent.
+- `public.bms_finish_alert(integer, integer, uuid, boolean)` confirmă sau
+  eliberează revendicarea numai dacă identificatorul corespunde. Eșecul
+  păstrează SOC-ul în așteptare.
+- Ambele RPC-uri rulează cu `SECURITY DEFINER` și `search_path` gol.
+  Dintre rolurile Data API, numai `service_role` are dreptul de execuție.
+
+Pentru comportament, verificările de producție și pașii de revenire, vezi
+[alertele Telegram](25_MONITORIZARE_BATERII.md#6-alerte-telegram).
 
 ## Solicitări Dezmembrări
 

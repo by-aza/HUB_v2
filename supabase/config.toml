@@ -11,3 +11,7 @@ verify_jwt = true
 # Apelul intern pg_net este verificat cu secret dedicat în handler.
 [functions.hub-push-dispatch]
 verify_jwt = false
+
+# ESPHome se autentifică în handler prin x-bms-token.
+[functions.bms-update]
+verify_jwt = false

@@ -158,3 +158,76 @@ secretelor și configurațiile fără valori reale.
   backupului recuperabil și jurnalul probei cu Tailscale deconectat nu
   au fost disponibile pentru inspecție. Citirea Data API cu o sesiune
   HUB reală și versiunea frontend publicată rămân de confirmat.
+
+## 6. Alerte Telegram
+
+Funcția programează alertarea după scrierea ambelor rânduri de
+telemetrie. Pentru un upsert reușit, dispozitivul primește imediat
+`200 {"ok":true}`. Handlerul păstrează autentificarea și validarea existente.
+Alertarea folosește exclusiv citiri validate și online. O baterie offline
+își păstrează starea alertelor până la următoarea citire online validă.
+[Funcția `bms-update`](../supabase/functions/bms-update/index.ts) ·
+[Schema și RPC-urile](03_SUPABASE.md#starea-alertelor-telegram)
+
+| SOC strict sub | Severitate în Telegram |
+|---|---|
+| 50% | Avertizare |
+| 20% | Alertă severă |
+| 10% | Alertă critică |
+
+Fiecare mesaj include numele bateriei, severitatea și SOC-ul la declanșare.
+Fiecare prag se livrează o singură dată pe baterie în același ciclu, în
+condiții de confirmare normală. O coborâre directă sub mai multe praguri
+declanșează câte un mesaj pentru fiecare prag încă nelivrat. SOC peste 55%
+rearmează toate pragurile bateriei și anulează alertele în așteptare din
+ciclul anterior. La exact 55% starea se păstrează.
+
+O livrare eșuată se reîncearcă la următoarea citire validă și online a
+bateriei, cât timp ciclul rămâne activ. Mesajul păstrează SOC-ul inițial.
+Funcția folosește secretele existente `TELEGRAM_BOT_TOKEN` și
+`TELEGRAM_CHAT_ID`, transmise numai din runtime-ul Edge. Logurile includ
+tipul erorii și, când sunt disponibile, ID-ul bateriei și pragul.
+
+### Verificare și limite
+
+**Producție, 10.12.2026.** `bms-update` v4 a fost publicată cu
+`verify_jwt=false` la 18:15:29 UTC. Au fost observate două transmisii
+reale, la 18:15:54 și 18:17:54 UTC, ambele cu HTTP 200. Pentru
+ambele baterii, `bms_status.updated_at` și timestampul procesat de
+RPC-ul de alertare au avansat la fiecare transmisie. Logurile Edge și
+runtime verificate în această fereastră nu conțineau erori sau avertismente.
+Ambele baterii erau peste 55%, astfel încât citirile nu au declanșat
+livrări Telegram. Testul Telegram din Linux Mint a fost raportat de
+utilizator.
+
+Testul local a folosit handlerul candidat, SQL-ul real în PostgreSQL
+încorporat și răspunsuri Telegram simulate. Au fost verificate limitele
+exacte, trecerea directă sub mai multe praguri, independența bateriilor,
+ignorarea citirilor offline sau invalide, rearmarea și deduplicarea cu două
+cereri suprapuse cât prima livrare era în curs. Testul a verificat eșecul
+HTTP, răspunsul Telegram `ok: false`, excepția de transport, configurația
+lipsă, expirarea revendicării, refuzul confirmării cu un ID vechi și
+persistența telemetriei pe durata eșecurilor. Granturile și răspunsurile
+HTTP ale handlerului au fost verificate local.
+
+**NEEDS_REVIEW.** Concurența între sesiuni PostgreSQL și livrarea Telegram
+din Edge rămân de verificat. Testul local a simulat cereri Edge suprapuse
+printr-o singură conexiune la baza încorporată.
+
+Telegram `sendMessage` nu oferă o cheie de idempotență. Dacă Telegram
+acceptă mesajul și confirmarea se pierde, o reîncercare poate repeta
+mesajul. Același risc există dacă funcția se oprește după trimitere și
+înaintea confirmării în bază. Dacă procesarea se oprește înainte să
+înregistreze pragul, următoarea citire validă reevaluează SOC-ul disponibil.
+[Telegram Bot API](https://core.telegram.org/bots/api#sendmessage) ·
+[Sarcini de fundal în Supabase Edge](https://supabase.com/docs/guides/functions/background-tasks)
+
+### Activare și revenire după aprobare
+
+Aplică migrația înaintea publicării funcției, apoi publică numai
+`bms-update` cu `verify_jwt=false`. Pentru revenire, folosește sursa
+arhivată, verificată identică cu producția v3, și aceeași configurare
+gateway. Funcția restaurată continuă upsert-ul în `bms_status`.
+Tabelul poate rămâne instalat. La o eventuală reluare, starea alertelor
+reflectă ultimul ciclu procesat înainte de rollback.
+[Sursa verificată pentru rollback](03_SUPABASE.md#bază-verificată-pentru-rollback--10122026)
