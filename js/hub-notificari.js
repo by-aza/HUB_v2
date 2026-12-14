@@ -6,7 +6,14 @@
   const LIMIT = 30;      /* câte notificări apar în listă */
   /* calea spre Constatări v2, independentă de pagina care încarcă scriptul */
   const CONSTATARI_URL = new URL('../modules/formulare/constatari_v2.html', document.currentScript.src);
-  const DEPT_LABELS = { Mecanica: 'Mecanică', Electrica: 'Electrică', 'Tinichigerie/Pregatire': 'Pregătire' };
+  /* departamentul din DB → [eticheta afișată, clasa de culoare] */
+  const DEPTS = {
+    Mecanica: ['Mecanică', 'mechanic'],
+    Electrica: ['Electrică', 'electric'],
+    Vopsitorie: ['Vopsitorie', 'paint'],
+    'Tinichigerie/Pregatire': ['Pregătire', 'prep'],
+    Detailing: ['Detailing', 'detailing']
+  };
   const STATUS_CLASS = { 'În lucru': 'work', 'Așteptare piese': 'wait', 'Finalizat': 'done' };
 
   function el(tag, cls, text) {
@@ -96,7 +103,10 @@
         }
         head.append(plate, el('span', 'hn-status hn-' + STATUS_CLASS[row.status], row.status));
         const when = new Date(row.creat_la).toLocaleString('ro-RO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-        item.append(head, el('div', 'hn-meta', [DEPT_LABELS[row.departament] || row.departament, row.model_masina, when].filter(Boolean).join(' · ')));
+        const [deptName, deptClass] = DEPTS[row.departament] || [row.departament, 'other'];
+        const meta = el('div', 'hn-meta');
+        meta.append(el('span', 'hn-dept hn-dept-' + deptClass, deptName), [row.model_masina, when].map((part) => part && ' · ' + part).join(''));
+        item.append(head, meta);
         item.addEventListener('click', () => markRead(row, item));
         item.addEventListener('auxclick', (event) => { if (event.button === 1) markRead(row, item); });
         return item;
@@ -104,7 +114,7 @@
       if (focused) list.querySelector(`[data-id="${focused}"]`)?.focus();
     }
 
-    /* preia lista și totalul necitit din VIEW-ul 'hub_notificari_feed' (fără mașinile închise) */
+    /* preia lista și totalul necitit din VIEW-ul 'hub_notificari_feed' (ultima pe mașină și departament, fără mașinile închise) */
     async function refresh() {
       if (stopped) return;
       if (busy) { again = true; return; }

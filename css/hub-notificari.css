@@ -27,5 +27,12 @@
 .hn-work { color: #60a5fa; }
 .hn-wait { color: #fbbf24; }
 .hn-done { color: #4ade80; }
+/* eticheta departamentului; culoarea se vede numai pe rândurile necitite */
+.hn-dept { font-weight: 700; }
+.hn-unread .hn-dept-mechanic { color: #22d3ee; }
+.hn-unread .hn-dept-electric { color: #a78bfa; }
+.hn-unread .hn-dept-paint { color: #f472b6; }
+.hn-unread .hn-dept-prep { color: #6ee7b7; }
+.hn-unread .hn-dept-detailing { color: #7dd3fc; }
 /* citită: tot rândul în gri estompat, inclusiv statusul (după culorile de status) */
 .hn-read, .hn-read .hn-status { color: #7c8798; }
