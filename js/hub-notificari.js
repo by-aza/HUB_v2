@@ -43,7 +43,7 @@
     button.hidden = false;
     document.body.append(panel);
 
-    let known = null;   /* ID-urile necitite deja văzute; null = prima încărcare */
+    let newest = null;  /* cel mai mare ID necitit văzut; null = prima încărcare */
     let busy = false;
     let again = false;
     let stopped = false;
@@ -67,7 +67,8 @@
       const { error: readError } = await client.from('hub_notificari_citiri').insert({ notificare_id: row.id, user_id: userId });
       if (readError && readError.code !== '23505') { console.warn('Notificarea nu a putut fi marcată citită.', readError.message); return; }
       row.citit = true;
-      item.classList.remove('hn-unread');
+      item.classList.replace('hn-unread', 'hn-read');
+      item.querySelector('.hn-dot')?.remove();
       refresh();
     }
 
@@ -76,7 +77,7 @@
       const focused = document.activeElement?.closest?.('.hn-item')?.dataset.id;
       list.replaceChildren(...rows.map((row) => {
         /* link real în filă nouă: devizul deschis rămâne neatins */
-        const item = el('a', 'hn-item' + (row.citit ? '' : ' hn-unread'));
+        const item = el('a', 'hn-item ' + (row.citit ? 'hn-read' : 'hn-unread'));
         const url = new URL(CONSTATARI_URL);
         url.searchParams.set('constatare_id', row.constatare_id);
         url.searchParams.set('departament', row.departament);
@@ -85,7 +86,15 @@
         item.rel = 'noopener';
         item.dataset.id = String(row.id);
         const head = el('div', 'hn-row');
-        head.append(el('strong', null, row.nr_inmatriculare || 'Fără număr'), el('span', 'hn-status hn-' + STATUS_CLASS[row.status], row.status));
+        const plate = el('strong', null, row.nr_inmatriculare || 'Fără număr');
+        /* indicatorul de necitit: punct vizual, cu text pentru cititoarele de ecran */
+        if (!row.citit) {
+          const dot = el('span', 'hn-dot');
+          dot.setAttribute('role', 'img');
+          dot.setAttribute('aria-label', 'Necitită');
+          plate.prepend(dot);
+        }
+        head.append(plate, el('span', 'hn-status hn-' + STATUS_CLASS[row.status], row.status));
         const when = new Date(row.creat_la).toLocaleString('ro-RO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
         item.append(head, el('div', 'hn-meta', [DEPT_LABELS[row.departament] || row.departament, row.model_masina, when].filter(Boolean).join(' · ')));
         item.addEventListener('click', () => markRead(row, item));
@@ -95,26 +104,29 @@
       if (focused) list.querySelector(`[data-id="${focused}"]`)?.focus();
     }
 
-    /* preia lista recentă și totalul necitit din VIEW-ul 'hub_notificari_feed' */
+    /* preia lista și totalul necitit din VIEW-ul 'hub_notificari_feed' (fără mașinile închise) */
     async function refresh() {
       if (stopped) return;
       if (busy) { again = true; return; }
       busy = true;
       try {
         const [recent, unread] = await Promise.all([
-          client.from('hub_notificari_feed').select('*').order('id', { ascending: false }).limit(LIMIT),
-          client.from('hub_notificari_feed').select('id', { count: 'exact' }).eq('citit', false).order('id', { ascending: false }).limit(LIMIT)
+          /* ordinea se aplică înaintea limitei: necitite, apoi citite; în fiecare grup cele mai noi primele */
+          client.from('hub_notificari_feed').select('*').order('citit', { ascending: true })
+            .order('creat_la', { ascending: false }).order('id', { ascending: false }).limit(LIMIT),
+          client.from('hub_notificari_feed').select('id', { count: 'exact' }).eq('citit', false).order('id', { ascending: false }).limit(1)
         ]);
         if (recent.error || unread.error) throw recent.error || unread.error;
         if (stopped) return;
-        const ids = (unread.data || []).map((row) => row.id);
-        if (known && ids.some((id) => !known.has(id))) pulse();
-        known = new Set([...(known || []), ...ids]);
+        /* pulsează doar la o alertă mai nouă, nu când una veche reapare în listă */
+        const top = Number(unread.data?.[0]?.id || 0);
+        if (newest !== null && top > newest) pulse();
+        newest = Math.max(newest || 0, top);
         paintBadge(unread.count || 0);
         render(recent.data || []);
       } catch (loadError) {
         console.warn('Notificările HUB nu au putut fi încărcate.', loadError?.message);
-        if (!known) message('Notificările nu sunt disponibile momentan.');
+        if (newest === null) message('Notificările nu sunt disponibile momentan.');
       } finally {
         busy = false;
         if (again) { again = false; refresh(); }
