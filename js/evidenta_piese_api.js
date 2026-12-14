@@ -155,10 +155,12 @@
     if (loaded) return;
     loading = true; notify("Se încarcă registrul…");
   };
-  const load = async ({ duringWrite = false } = {}) => {
+  /* `access`: autorizarea făcută de init() chiar înaintea acestui apel; se folosește o singură dată, nu se memorează. */
+  const load = async ({ duringWrite = false, access = null } = {}) => {
     if (busy && !duringWrite) throw new Error("Așteaptă finalizarea salvării.");
     try {
-      await authorize();
+      /* orice alt apel (reîmprospătare, după salvare) sau un profil schimbat între timp verifică din nou accesul */
+      if (!access || access !== profile) await authorize();
       startLoading();
       const viewerId = profile.id;
       const { data, error } = await client.rpc("ep_load_registry");
@@ -228,7 +230,7 @@
       throw new Error("Configurația acestei pagini trebuie să indice Supabase HUB.");
     }
     client = supabaseClient;
-    await authorize();
+    const access = await authorize();
     try {
       const cached = JSON.parse(sessionStorage.getItem(storageKey()) || "null");
       if (cached && allowed.has(cached.rpc) && typeof cached.id === "string" && cached.p && typeof cached.p === "object") pending = cached;
@@ -243,7 +245,7 @@
       if (!busy) authorize().then(() => notify(pending ? "Reverifică salvarea anterioară." : "Date HUB.")).catch(() => {});
     });
     startLoading(); /* accesul este confirmat: antetul și structura apar înaintea datelor */
-    await load();
+    await load({ access });
   };
   /* DF-urile eligibile vin din backend, cu aceleași verificări EP și DF ca la salvare. */
   const listAssociationDfs = async (allocationIds) => {
