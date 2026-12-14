@@ -3874,6 +3874,13 @@
       await API.init({
         onData: (data) => { Object.assign(DATA, data); renderAll(); },
         onState: (status) => {
+          /* cât se încarcă registrul: structura este vizibilă, comenzile care depind de date rămân blocate */
+          const wasLoading = app.classList.contains("is-loading");
+          app.classList.toggle("is-loading", status.loading);
+          app.querySelectorAll(".ep-tabbar, .ep-toolbar, #partsSelectAll, .ep-list-head-actions, #epDefaultPanel")
+            .forEach((area) => { area.inert = status.loading; });
+          if (status.loading) { renderToolbar(); renderKpis(); }
+          else if (wasLoading && status.stale) els.kpiGrid.replaceChildren(); /* eșec: fără indicatori cu zero */
           app.hidden = !status.profile; app.inert = !status.profile;
           modalForms.forEach((form) => {
             form.inert = status.busy || !status.profile;
@@ -3892,11 +3899,11 @@
             [closeInvoiceModal,closeSupplierModal,closeAssignmentModal,closeWarehouseModal,closeReturnModal,closeAssociationModal].forEach((close) => close({ restoreFocus: false }));
           }
           message.textContent = status.message;
-          notice.hidden = Boolean(status.profile) && !status.stale && !status.pending;
+          notice.hidden = Boolean(status.profile) && (status.loading || (!status.stale && !status.pending));
           if (status.profile) { if (refresh.parentElement !== els.tabs.parentElement) els.tabs.after(refresh); }
           else message.after(refresh);
-          refresh.hidden = false; refresh.disabled = status.busy;
-          recover.hidden = !status.pending || status.busy; recover.disabled = status.busy;
+          refresh.hidden = false; refresh.disabled = status.busy || status.loading;
+          recover.hidden = !status.pending || status.busy || status.loading; recover.disabled = status.busy;
           login.hidden = Boolean(status.profile);
           defaultsPanel.hidden = Number(status.profile?.rol_id) !== 1;
           els.newInvoiceBtn.disabled = status.busy || status.stale || status.pending;

@@ -1,15 +1,30 @@
-/* clopoțelul comun: poziție pentru contor */
-.hn-bell { position: relative; }
+/* clopoțelul comun: rotund pe toate paginile, poziție pentru contor */
+button.hn-bell.hn-bell.hn-bell { position: relative; display: grid; place-items: center; box-sizing: border-box; flex: 0 0 40px; width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border-radius: 50%; line-height: 1; cursor: pointer; }
+/* culorile pentru paginile fără stil propriu de buton */
+button.hn-bell-solo.hn-bell-solo { border: 1px solid #334155; background: #1e293b; color: #e2e8f0; }
+button.hn-bell-solo.hn-bell-solo:hover { background: #334155; }
+/* împinge clopoțelul în dreapta antetului */
+button.hn-bell-end.hn-bell-end { margin-left: auto; }
+/* grup dreapta pe Căutare Devize: butonul existent și clopoțelul */
+.hn-header-end { display: flex; align-items: center; gap: 10px; }
+.hn-header-end > .back-button { flex: 1; }
+/* Constatări v2 pe ecrane înguste: antetul trece pe două rânduri, ca butoanele să rămână în ecran */
+@media (max-width: 720px) {
+  .app > .topbar:has(.hn-bell:not([hidden])) { height: auto; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  .topbar:has(.hn-bell:not([hidden])) .top-actions { width: 100%; }
+  .topbar:has(.hn-bell:not([hidden])) .search { flex: 1; width: auto; min-width: 0; }
+}
 .hn-bell[hidden] { display: none !important; }
 /* contorul de necitite */
 .hn-badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #ef4757; color: #fff; font: 700 11px/18px system-ui, sans-serif; text-align: center; }
 .hn-badge[hidden], .hn-panel[hidden] { display: none; }
-/* pulsație scurtă la alertă nouă */
-.hn-pulse { animation: hn-pulse .8s ease-out 3; }
-@keyframes hn-pulse { 0% { box-shadow: 0 0 0 0 rgba(34, 211, 238, .8); } 100% { box-shadow: 0 0 0 12px rgba(34, 211, 238, 0); } }
+/* inel pulsatil discret, ciclu de 2 secunde, cât există necitite (contorul rămâne fix) */
+.hn-pulse { animation: hn-pulse 2s ease-out infinite; }
+@keyframes hn-pulse { 0% { box-shadow: 0 0 0 0 rgba(34, 211, 238, .65); } 70%, 100% { box-shadow: 0 0 0 8px rgba(34, 211, 238, 0); } }
+/* fără mișcare: contur static cât există necitite */
 @media (prefers-reduced-motion: reduce) { .hn-pulse { animation: none; outline: 2px solid #22d3ee; } }
 /* panoul listei */
-.hn-panel { position: fixed; z-index: 70; display: flex; flex-direction: column; width: min(360px, calc(100vw - 16px)); max-height: min(70dvh, 520px); border: 1px solid #334155; border-radius: 14px; background: #0f172a; color: #e2e8f0; box-shadow: 0 18px 50px rgba(0, 0, 0, .6); text-align: left; }
+.hn-panel { position: fixed; z-index: 70; box-sizing: border-box; font-family: system-ui, sans-serif; line-height: 1.4; display: flex; flex-direction: column; width: min(360px, calc(100% - 16px)); max-height: min(70dvh, 520px); border: 1px solid #334155; border-radius: 14px; background: #0f172a; color: #e2e8f0; box-shadow: 0 18px 50px rgba(0, 0, 0, .6); text-align: left; }
 .hn-title { padding: 12px 14px; border-bottom: 1px solid #334155; font-size: 14px; font-weight: 800; }
 .hn-list { overflow-y: auto; overscroll-behavior: contain; }
 .hn-empty { padding: 18px 14px; font-size: 13px; color: #94a3b8; }

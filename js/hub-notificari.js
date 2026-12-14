@@ -23,6 +23,18 @@
     return node;
   }
 
+  /* pictograma clopoțel pentru paginile care nu aduc una proprie */
+  function bellIcon() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    Object.entries({ viewBox: '0 0 24 24', width: '18', height: '18', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })
+      .forEach(([name, value]) => svg.setAttribute(name, value));
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0');
+    svg.append(path);
+    return svg;
+  }
+
   async function mount({ client, button }) {
     if (!client || !button) return;
 
@@ -44,27 +56,24 @@
     const list = el('div', 'hn-list');
     panel.append(el('div', 'hn-title', 'Notificări atelier'), list);
     button.classList.add('hn-bell');
+    if (!button.querySelector('svg, i')) button.append(bellIcon());
     button.append(badge);
     button.setAttribute('aria-controls', panel.id);
     button.setAttribute('aria-expanded', 'false');
     button.hidden = false;
     document.body.append(panel);
 
-    let newest = null;  /* cel mai mare ID necitit văzut; null = prima încărcare */
+    let loaded = false; /* false până la prima încărcare reușită */
     let busy = false;
     let again = false;
     let stopped = false;
 
     function paintBadge(count) {
+      /* inelul pulsează cât există necitite; clasa rămasă nu repornește animația la reverificare */
+      button.classList.toggle('hn-pulse', count > 0);
       badge.hidden = !count;
       badge.textContent = count > 99 ? '99+' : String(count);
       button.setAttribute('aria-label', count ? `Notificări: ${count} necitite` : 'Notificări');
-    }
-
-    function pulse() {
-      button.classList.remove('hn-pulse');
-      void button.offsetWidth; /* repornește animația */
-      button.classList.add('hn-pulse');
     }
 
     function message(text) { list.replaceChildren(el('div', 'hn-empty', text)); }
@@ -124,19 +133,16 @@
           /* ordinea se aplică înaintea limitei: necitite, apoi citite; în fiecare grup cele mai noi primele */
           client.from('hub_notificari_feed').select('*').order('citit', { ascending: true })
             .order('creat_la', { ascending: false }).order('id', { ascending: false }).limit(LIMIT),
-          client.from('hub_notificari_feed').select('id', { count: 'exact' }).eq('citit', false).order('id', { ascending: false }).limit(1)
+          client.from('hub_notificari_feed').select('id', { count: 'exact' }).eq('citit', false).limit(1)
         ]);
         if (recent.error || unread.error) throw recent.error || unread.error;
         if (stopped) return;
-        /* pulsează doar la o alertă mai nouă, nu când una veche reapare în listă */
-        const top = Number(unread.data?.[0]?.id || 0);
-        if (newest !== null && top > newest) pulse();
-        newest = Math.max(newest || 0, top);
+        loaded = true;
         paintBadge(unread.count || 0);
         render(recent.data || []);
       } catch (loadError) {
         console.warn('Notificările HUB nu au putut fi încărcate.', loadError?.message);
-        if (newest === null) message('Notificările nu sunt disponibile momentan.');
+        if (!loaded) message('Notificările nu sunt disponibile momentan.');
       } finally {
         busy = false;
         if (again) { again = false; refresh(); }
@@ -147,13 +153,22 @@
       panel.hidden = !open;
       button.setAttribute('aria-expanded', String(open));
       if (!open) return;
-      /* panoul se aliniază sub clopoțel, fără să iasă din ecran */
-      const box = button.getBoundingClientRect();
-      panel.style.top = `${Math.max(8, box.bottom + 8)}px`;
-      panel.style.right = `${Math.max(8, Math.min(window.innerWidth - box.right, window.innerWidth - panel.offsetWidth - 8))}px`;
+      place();
       refresh();
     }
 
+    /* panoul se aliniază sub clopoțel, fără să iasă din ecran */
+    function place() {
+      const box = button.getBoundingClientRect();
+      /* dacă sub clopoțel rămâne prea puțin loc, panoul urcă */
+      const top = Math.max(8, Math.min(box.bottom + 8, window.innerHeight - 248));
+      const width = document.documentElement.clientWidth;
+      panel.style.top = `${top}px`;
+      panel.style.maxHeight = `${Math.max(120, Math.min(520, window.innerHeight - top - 8))}px`;
+      panel.style.right = `${Math.max(8, Math.min(width - box.right, width - panel.offsetWidth - 8))}px`;
+    }
+
+    window.addEventListener('resize', () => { if (!panel.hidden) place(); });
     message('Se încarcă...');
     button.addEventListener('click', () => toggle(panel.hidden));
     document.addEventListener('click', (event) => {
