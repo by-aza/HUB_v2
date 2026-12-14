@@ -3286,6 +3286,12 @@ function readRequestedConstatareId() {
   return Number.isInteger(value) && value > 0 ? value : null;
 }
 
+/* tabul cerut de o notificare (?departament=Mecanica); valorile necunoscute sunt ignorate */
+function readRequestedDepartmentTab() {
+  const value = new URLSearchParams(window.location.search).get("departament");
+  return Object.keys(deptData).find((key) => deptData[key].db === value) || null;
+}
+
 async function bootstrapConstatariV2() {
   try {
     const allowed = await ensureConstatariV2Access();
@@ -3298,7 +3304,15 @@ async function bootstrapConstatariV2() {
     const requestedConstatareId = readRequestedConstatareId();
     const cnRequest = consumeCnConstatareRequest();
     /* loadCars selectează ID-ul cerut dacă există și revine normal la primul rând dacă lipsește */
+    /* departamentul se aplică numai împreună cu o fișă cerută explicit */
+    const requestedTab = requestedConstatareId ? readRequestedDepartmentTab() : null;
+    if (requestedTab) activeTab = requestedTab;
     await loadCars(requestedConstatareId);
+    /* fișă inexistentă: nu deschidem departamentul altei mașini */
+    if (requestedTab && selectedId !== requestedConstatareId) {
+      activeTab = "general";
+      render();
+    }
     if (cnRequest) {
       try {
         /* deschide un draft local; INSERT-ul și nr_fisa apar numai la click pe Salvează */
