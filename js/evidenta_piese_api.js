@@ -5,6 +5,7 @@
   const allowed = new Set(["ep_save_supplier", "ep_save_invoice", "ep_save_allocations", "ep_register_movement", "ep_set_default", "ep_release_quantity", "ep_delete_invoice", "ep_associate_df"]);
   let client, profile = null, defaults = { tva_proc: 21, coeficient_df: 1.53 };
   let pending = null, busy = false, stale = true, callbacks = {}, authSubscription;
+  let loading = false, loaded = false; /* prima încărcare a registrului, după confirmarea accesului */
   const uuid = () => {
     if (crypto.randomUUID) return crypto.randomUUID();
     const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -20,10 +21,10 @@
     } catch (_) { /* Fără storage, intenția rămâne în memoria filei curente. */ }
   };
   const notify = (message = "") => callbacks.onState?.({
-    profile, busy, stale, pending: Boolean(pending), message, defaults: { ...defaults }
+    profile, busy, stale, loading, pending: Boolean(pending), message, defaults: { ...defaults }
   });
   const accessLost = (message) => {
-    profile = null; stale = true;
+    profile = null; stale = true; loading = false; loaded = false;
     callbacks.onData?.({ suppliers: [], invoices: [], parts: [], returns: [], warehouseTransfers: [], dfImports: [], dfAssociations: [], associationSupported: false });
     notify(message);
   };
@@ -149,19 +150,31 @@
     }
     return authors;
   };
+  /* Interfața poate apărea cât registrul se încarcă; la reîncărcări datele existente rămân pe ecran. */
+  const startLoading = () => {
+    if (loaded) return;
+    loading = true; notify("Se încarcă registrul…");
+  };
   const load = async ({ duringWrite = false } = {}) => {
     if (busy && !duringWrite) throw new Error("Așteaptă finalizarea salvării.");
-    await authorize();
-    const viewerId = profile.id;
-    const { data, error } = await client.rpc("ep_load_registry");
-    if (error) { stale = true; notify("Registrul nu a putut fi încărcat. Reîncearcă."); throw new Error(error.message); }
-    const authors = await loadAuthors(data);
-    if (!profile || profile.id !== viewerId) throw new Error("Sesiunea HUB s-a schimbat. Reîncarcă registrul.");
-    const mapped = mapSnapshot(data, authors);
-    defaults = { ...data.defaults };
-    callbacks.onData?.(mapped);
-    stale = false; notify(pending ? "O salvare anterioară trebuie reverificată." : "Date încărcate din HUB.");
-    return mapped;
+    try {
+      await authorize();
+      startLoading();
+      const viewerId = profile.id;
+      const { data, error } = await client.rpc("ep_load_registry");
+      if (error) { stale = true; loading = false; notify("Registrul nu a putut fi încărcat. Reîncearcă."); throw new Error(error.message); }
+      const authors = await loadAuthors(data);
+      if (!profile || profile.id !== viewerId) throw new Error("Sesiunea HUB s-a schimbat. Reîncarcă registrul.");
+      const mapped = mapSnapshot(data, authors);
+      defaults = { ...data.defaults };
+      callbacks.onData?.(mapped);
+      stale = false; loading = false; loaded = true;
+      notify(pending ? "O salvare anterioară trebuie reverificată." : "Date încărcate din HUB.");
+      return mapped;
+    } finally {
+      /* orice alt eșec închide starea de încărcare, ca mesajul să nu rămână pe ecran */
+      if (loading) { loading = false; notify("Registrul nu a putut fi încărcat. Reîncearcă."); }
+    }
   };
 
   /* Un rezultat incert păstrează aceeași cerere; nu se generează automat o operație nouă. */
@@ -229,6 +242,7 @@
     window.addEventListener("focus", () => {
       if (!busy) authorize().then(() => notify(pending ? "Reverifică salvarea anterioară." : "Date HUB.")).catch(() => {});
     });
+    startLoading(); /* accesul este confirmat: antetul și structura apar înaintea datelor */
     await load();
   };
   /* DF-urile eligibile vin din backend, cu aceleași verificări EP și DF ca la salvare. */

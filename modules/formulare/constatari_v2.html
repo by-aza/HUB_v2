@@ -5,12 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Constatări v2 — prototip</title>
   <link rel="stylesheet" href="/css/constatari_v2.css">
+  <!-- notificările atelierului (clopoțelul comun) -->
+  <link rel="stylesheet" href="/css/hub-notificari.css?v=20261214-bell">
+  <script src="/js/hub-notificari.js?v=20261214-bell"></script>
 </head>
 <body>
 <div class="app">
   <header class="topbar">
     <div class="brand"><button class="back-btn" id="backBtn" type="button">← Înapoi</button>Constatări v2</div>
-    <div class="top-actions"><input id="search" class="search" placeholder="Caută după nr., fișă, client, mașină sau responsabil..."><button id="newBtn" class="btn btn-primary">＋ Mașină nouă</button></div>
+    <div class="top-actions"><input id="search" class="search" placeholder="Caută după nr., fișă, client, mașină sau responsabil..."><button id="newBtn" class="btn btn-primary">＋ Mașină nouă</button><button id="btn-notificari" type="button" aria-label="Notificări" hidden class="hn-bell hn-bell-solo"></button></div>
   </header>
   <main class="workspace">
     <section class="list-pane">
@@ -106,6 +109,11 @@
 <script src="/js/config.js"></script>
 <!-- versiunea forțează încărcarea fluxului actual de sincronizare după modificările JS -->
 <script src="/js/constatari_v2.js?v=20261214-departament"></script>
+<script>
+  /* clopoțelul comun; o eroare aici nu afectează pagina */
+  window.HubNotificari?.mount({ client: supabaseClient, button: document.getElementById('btn-notificari') })
+      .catch((error) => console.warn('Notificări indisponibile:', error));
+</script>
 <script>
   (() => {
     const detailPane = document.querySelector("#detailPane");

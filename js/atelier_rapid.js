@@ -421,10 +421,14 @@
         }
       }
 
+      /* trecere reală în Finalizat la Mecanică (statusul din DB era altul înainte de scriere) */
+      const announce = department === 'Mecanica' && statusOfDb(existing?.status).key !== 'done' && draft.status === 'done';
+
       /* 9. reîncarcă datele salvate și actualizează cardul */
       entry.row = await fetchDeptRow(v.id, department);
       renderList();
       showToast('Actualizarea a fost salvată');
+      if (announce) openWhatsApp(v.reg);
       return true;
     } catch (error) {
       console.error('Atelier Rapid — salvare:', error);
@@ -433,6 +437,29 @@
     } finally {
       setSaving(false);
     }
+  }
+
+  /* ---- anunț manual pe WhatsApp (nu scrie nimic în DB; mecanicul alege grupul și trimite) ---- */
+  function openWhatsApp(reg) {
+    const m = $('arModal');
+    m.replaceChildren();
+    modalKind = 'whatsapp';
+    const message = [reg, 'Mecanică', 'Constatare finalizată'].join('\n');
+    const t = el('h2', null, 'Actualizarea a fost salvată'); t.id = 'arModalTitle';
+    /* link wa.me fără număr: destinatarul se alege în WhatsApp */
+    const link = el('a', 'ar-mbtn ar-whatsapp', 'Anunță pe WhatsApp');
+    link.href = 'https://wa.me/?text=' + encodeURIComponent(message);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const close = el('button', 'ar-mbtn', 'Închide');
+    close.type = 'button';
+    close.dataset.act = 'close';
+    const actions = el('div', 'ar-actions');
+    actions.append(link, close);
+    m.append(t, el('div', 'ar-modal-text', message), actions);
+    $('arBackdrop').classList.remove('ar-hidden');
+    m.classList.remove('ar-hidden');
+    link.focus();
   }
 
   /* ---- modale ---- */
@@ -531,8 +558,8 @@
       else if (a === 'discard') { closeModal(true); runPending(); }
       else if (a === 'save-leave') { closeModal(true); if (await saveCurrent()) runPending(); else pendingAction = null; }
     });
-    /* clic pe fundal: nu închide confirmarea (cere o alegere explicită) */
-    $('arBackdrop').addEventListener('click', () => { if (modalKind && modalKind !== 'confirm') closeModal(); });
+    /* clic pe fundal: nu închide confirmarea și nici anunțul WhatsApp (cer o alegere explicită) */
+    $('arBackdrop').addEventListener('click', () => { if (modalKind && modalKind !== 'confirm' && modalKind !== 'whatsapp') closeModal(); });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && modalKind) closeModal();
     });

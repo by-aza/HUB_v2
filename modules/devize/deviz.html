@@ -12,6 +12,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/js/audit.js"></script>
 <link rel="stylesheet" href="/css/style.css">
+<!-- notificările atelierului (clopoțelul comun) -->
+<link rel="stylesheet" href="/css/hub-notificari.css?v=20261214-bell">
+<script src="/js/hub-notificari.js?v=20261214-bell"></script>
 <style>
 
 
@@ -737,6 +740,8 @@ td:nth-child(3) input {
                     Printează
                 </button>
                 <span id="labelUltimulDeviz" class="print:hidden text-cyan-300 font-medium ml-4 whitespace-nowrap">Ultimul deviz: ...</span>
+                <!-- clopoțelul de notificări; apare numai pentru birou -->
+                <button id="btn-notificari" type="button" aria-label="Notificări" hidden class="hn-bell hn-bell-solo hn-bell-end print:hidden"></button>
             </div>
         </div>
     </div>
@@ -914,6 +919,9 @@ td:nth-child(3) input {
     const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh5b3ZreG10YnZnY3dhdnV5eHh1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAzNDI1ODMsImV4cCI6MjA5NTkxODU4M30.r-_Q0vTd4IdZrfJTwpsy8ptVp5krofFGKi4BqtHQl74';
     const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
     window.supabaseClient = supabaseClient;
+    /* clopoțelul comun; o eroare aici nu afectează pagina */
+    window.HubNotificari?.mount({ client: supabaseClient, button: document.getElementById('btn-notificari') })
+        .catch((error) => console.warn('Notificări indisponibile:', error));
 
     const screenIdDeviz = document.getElementById('screen-id-deviz');
     const screenDataDeviz = document.getElementById('screen-data-deviz');

@@ -1942,3 +1942,13 @@ dialog.ep-association-modal::backdrop{background:rgba(5,7,11,.82);backdrop-filte
 /* Asocierea cantitativă are o etichetă proprie, distinctă de referințele importate. */
 .ep-df-association{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:4px;color:var(--cyan);font-size:12px}
 @media(max-width:600px){.ep-association-fields{grid-template-columns:1fr}.ep-association-modal .ep-df-table{min-width:0}}
+
+/* Încărcarea registrului: structura rămâne vizibilă, iar valorile și comenzile așteaptă datele. */
+.ep-table-loading { display: none; }
+/* mesajul din zona tabelului */
+.ep-app.is-loading .ep-table-loading { display: grid; place-items: center; min-height: 180px; height: 100%; color: var(--muted); font-size: 13px; }
+.ep-app.is-loading .ep-table { display: none; }
+/* contoarele și indicatorii nu afișează zerouri provizorii */
+.ep-app.is-loading :is(.ep-tab-count, .ep-result-count, .ep-tabbar-note, .ep-kpi-copy strong, .ep-kpi-copy small) { visibility: hidden; }
+/* comenzi blocate până sosesc datele (butoanele dezactivate au deja stilul lor) */
+.ep-app.is-loading :is(.ep-tabs, .ep-toolbar, #partsSelectAll, .ep-default-panel) { opacity: .5; }

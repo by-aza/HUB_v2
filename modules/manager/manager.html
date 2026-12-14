@@ -21,6 +21,10 @@
   <script defer="" src="/js/local-deviz-drafts.js?v=20261017-ux"></script>
   <script defer="" src="manager.js?v=20261017-drafts">
   </script>
+  <!-- notificările atelierului (clopoțelul comun) -->
+  <link href="/css/hub-notificari.css?v=20261214-bell" rel="stylesheet"/>
+  <script defer="" src="/js/hub-notificari.js?v=20261214-bell">
+  </script>
  </head>
  <body>
   <a class="skip-link" href="#main">
@@ -63,6 +67,8 @@
     <time id="liveClock">
      —
     </time>
+    <!-- clopoțelul de notificări; apare numai pentru birou -->
+    <button id="btn-notificari" type="button" aria-label="Notificări" hidden class="hn-bell hn-bell-solo hn-bell-end"></button>
    </div>
   </header>
   <p class="access-message" id="accessMessage" role="status">
@@ -623,5 +629,13 @@
   </div>
   <div aria-live="polite" class="toast" hidden="" id="toast" role="status">
   </div>
+  <script>
+    /* rulează după scripturile „defer”, când clientul HUB există */
+    document.addEventListener('DOMContentLoaded', () => {
+      /* clopoțelul comun; o eroare aici nu afectează pagina */
+      window.HubNotificari?.mount({ client: supabaseClient, button: document.getElementById('btn-notificari') })
+          .catch((error) => console.warn('Notificări indisponibile:', error));
+    });
+  </script>
  </body>
 </html>

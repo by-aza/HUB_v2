@@ -12,7 +12,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
-  <link rel="stylesheet" href="../../css/evidenta_piese.css?v=20261107-default">
+  <link rel="stylesheet" href="../../css/evidenta_piese.css?v=20261214-loading">
+  <!-- notificările atelierului (clopoțelul comun) -->
+  <link rel="stylesheet" href="/css/hub-notificari.css?v=20261214-bell">
+  <script src="/js/hub-notificari.js?v=20261214-bell"></script>
 </head>
 <body>
   <!-- Starea conexiunii și recuperarea unei cereri incerte, fără afișarea datelor înainte de autorizare. -->
@@ -53,6 +56,8 @@
           <span class="ep-plus" aria-hidden="true">+</span>
           <span>Factură nouă</span>
         </button>
+        <!-- clopoțelul de notificări; apare numai pentru birou -->
+        <button id="btn-notificari" type="button" aria-label="Notificări" hidden class="hn-bell hn-bell-solo"></button>
       </div>
     </header>
 
@@ -160,6 +165,8 @@
               <thead id="tableHead"></thead>
               <tbody id="tableBody"></tbody>
             </table>
+            <!-- mesajul din zona tabelului, vizibil numai cât registrul se încarcă -->
+            <div class="ep-table-loading" role="status">Se încarcă registrul…</div>
           </div>
 
           <div class="ep-list-footer">
@@ -674,8 +681,13 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../../js/config.js"></script>
   <!-- Istoricul HUB încarcă metadatele reale ale autorilor și acțiunilor. -->
-  <script src="../../js/evidenta_piese_api.js?v=20261117-association"></script>
-  <script src="../../js/evidenta_piese.js?v=20261117-association"></script>
+  <script src="../../js/evidenta_piese_api.js?v=20261214-loading"></script>
+  <script src="../../js/evidenta_piese.js?v=20261214-loading"></script>
+  <script>
+    /* clopoțelul comun; o eroare aici nu afectează pagina */
+    window.HubNotificari?.mount({ client: supabaseClient, button: document.getElementById('btn-notificari') })
+        .catch((error) => console.warn('Notificări indisponibile:', error));
+  </script>
   <!-- Timeout-ul HUB existent păstrează delogarea după inactivitate pentru non-Admin. -->
   <script src="../../js/session-timeout.js?v=2"></script>
 </body>

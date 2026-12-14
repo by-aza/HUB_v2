@@ -531,6 +531,9 @@
 }
 
     </style>
+<!-- notificările atelierului (clopoțelul comun) -->
+<link rel="stylesheet" href="/css/hub-notificari.css?v=20261214-bell">
+<script src="/js/hub-notificari.js?v=20261214-bell"></script>
 </head>
 <body class="h-screen flex flex-col overflow-hidden bg-slate-950 text-slate-200">
     <header class="page-shell page-header shrink-0">
@@ -539,7 +542,11 @@
                 <h1>Căutare Devize</h1>
                 <p>Caută rapid devize estimative și finale.</p>
             </div>
-            <a href="../../index.html" class="back-button">Înapoi la HUB</a>
+            <!-- dreapta antetului: întoarcere și clopoțel -->
+            <div class="hn-header-end">
+                <a href="../../index.html" class="back-button">Înapoi la HUB</a>
+                <button id="btn-notificari" type="button" aria-label="Notificări" hidden class="hn-bell hn-bell-solo"></button>
+            </div>
         </div>
     </header>
 
@@ -589,6 +596,9 @@
         const supabaseUrl = 'https://xyovkxmtbvgcwavuyxxu.supabase.co';
         const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh5b3ZreG10YnZnY3dhdnV5eHh1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAzNDI1ODMsImV4cCI6MjA5NTkxODU4M30.r-_Q0vTd4IdZrfJTwpsy8ptVp5krofFGKi4BqtHQl74';
         const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
+        /* clopoțelul comun; o eroare aici nu afectează pagina */
+        window.HubNotificari?.mount({ client: supabaseClient, button: document.getElementById('btn-notificari') })
+            .catch((error) => console.warn('Notificări indisponibile:', error));
 
         const searchInput = document.getElementById('search-input');
         const resultsInner = document.getElementById('results-inner');
