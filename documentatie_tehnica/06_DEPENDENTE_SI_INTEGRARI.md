@@ -138,6 +138,22 @@ dependențele căutării comune sau ale alertelor live. Delimitarea actuală est
 în [02, §2](02_MODULE.md#2-nucleu-și-autentificare); matricea din arhiva de mai jos
 rămâne o descriere istorică.
 
+## Diagnostic HUB — 17.12.2026
+
+Raportarea tehnică folosește clientul comun `js/hub-diagnostic.js` (`window.HubDiag.report` și `markReady`) și RPC-ul
+`hub_diag_report`; schema și regulile sunt în [03](03_SUPABASE.md#diagnostic-hub-v1--17122026).
+
+| Consumator | Evenimente raportate |
+|---|---|
+| `modules/devize/deviz_final.html` | operația `salvare_deviz_final`: `EPQ01` cu identificatori și cantități (`low`); validări locale și erori de business (`low`); erori neașteptate (`medium`) și critice (`high`); încărcare lentă. Clientul este `sb`, expus ca `window.supabaseClient`. |
+| `js/constatari_v2.js` | `initializare`, `incarcare_date`, `salvare_constatare`, `salvare_departament`, `creare_fisa`, `salvare_deviz_final`, `sincronizare_repartizari` (`medium`; duplicatele din devizul final sunt `low`) și `incarcare_initiala`. Clientul este `supabaseClient` din `config.js`; `hub-diagnostic.js` îl găsește și când nu e pe `window`. |
+| `modules/admin/admin.html` | citește și afișează incidentele (nu raportează). |
+
+- **Încărcare lentă:** se raportează numai peste 5 s (`low`), iar peste 15 s este `medium`. Timpul este `performance.now()` de la începutul navigării până când datele esențiale sunt utilizabile: devizul încărcat în Deviz Final (înaintea dialogului de ciorne) și prima listă reușită în Constatări. Reîmprospătările automate din Constatări nu se raportează ca încărcare inițială.
+- **Non-blocant, best-effort:** apelul nu este `await`-uit, pornește cu `setTimeout(0)`, are timeout de 4 s și ignoră orice eroare. Fără sesiune, fără client sau fără rețea, raportul se pierde, iar pagina funcționează normal. Redirectul din inițializarea Constatări poate întrerupe raportul.
+- **Confidențialitate:** se trimit numai codul și mesajul erorii și identificatorii tehnici permiși. Nu se trimit payload-ul devizului, datele clientului, plăcuța, VIN-ul, prețurile sau câmpurile formularelor. În Constatări, mesajul se trimite numai pentru erori cu cod Postgres/PostgREST.
+- **Verificat în producție (utilizator):** Deviz Final cu `EPQ01`, înregistrat și afișat în Admin. **NEEDS_REVIEW:** raportarea din Constatări v2 și evenimentele de încărcare lentă.
+
 ## Monitorizare baterii service — 09.12.2026
 
 Pentru traseul BLE–HTTPS–Supabase, rolul opțional al Home Assistant și

@@ -89,6 +89,7 @@ Ordinea și cardurile sunt confirmate în sursa locală; versiunea publicată r�
 ### 3.3 Deviz final
 
 - fișier: `modules/devize/deviz_final.html`;
+- diagnostic: `saveDevizFinal()` raportează eșecurile de salvare către Diagnostic HUB, iar mesajul de eroare din antet este afișat mărit (vezi [06](06_DEPENDENTE_SI_INTEGRARI.md#diagnostic-hub--17122026));
 - permisiune UI: `deviz_final`, fallback `devize`;
 - citiri: `deviz_final_header`, `deviz_final_linii`, `constatari`, `devize`, `comenzi_piese_sh`, `auth_profiles` și fallback contextual `clienti_vehicule` → `clienti`;
 - salvare obișnuită: RPC-ul atomic `save_deviz_final` validează și scrie antetul împreună cu toate liniile într-o singură tranzacție; pagina nu salvează documentul prin inserări/actualizări/ștergeri independente în aceste două tabele;
@@ -169,6 +170,7 @@ HUB, login pentru rolurile cu altă landing și pagina Manager oferă dialogul u
 ### 4.1 Constatare v2
 
 - fișiere: `modules/formulare/constatari_v2.html`, `js/constatari_v2.js`, `css/constatari_v2.css`;
+- diagnostic: eșecurile de inițializare, încărcare și salvare, plus încărcarea inițială lentă, sunt raportate către Diagnostic HUB ([06](06_DEPENDENTE_SI_INTEGRARI.md#diagnostic-hub--17122026));
 - permisiune UI: `constatari`;
 - date:
   - `auth_profiles` S;
@@ -425,9 +427,10 @@ Consultă [fluxul](05_FLUXURI_PRINCIPALE.md#solicitări-dezmembrări),
 - audit (`admin_audit`);
 - utilizatori și permisiuni (`admin_useri`);
 - Notificări Push, tab rezervat Adminului (`rol_id = 1`). Vezi [setările de expediere](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push).
+- Diagnostic HUB (`tab-diagnostic`, secțiunea `sectiune-diagnostic`, după Audit Log): exclusiv Admin (`rol_id = 1`), fără bifă în Gestionare Useri. Citește `hub_diagnostic`; arată trei carduri cu incidentele distincte din ultimele 24 h (SCĂZUTĂ / MEDIE / MARE), filtre (perioadă, utilizator, modul, severitate, căutare), cel mult 200 de rânduri și detalii expandabile. Se reîmprospătează la 15 s numai cât tabul și pagina sunt vizibile; opțiunile de utilizator se iau din `auth_profiles`. Contractul de date este în [03](03_SUPABASE.md#diagnostic-hub-v1--17122026);
 - TODO; vizibil și accesibil exclusiv Adminului (`rol_id = 1`), fără permisiune separată în `auth_profiles.permissions` și fără bifă TODO în Gestionare Useri. Utilizatorii non-Admin nu văd tabul și nu îl pot deschide direct; tentativa de acces direct îi redirecționează către primul tab Admin permis. Regula de acces frontend este detaliată în [04, §6](04_ROLURI_SI_ACCES.md#6-acces-în-admin).
 
-Date accesate: `service_personal` S/I/U, `auth_profiles` S/U, `devize` S/U/D, `deviz_final_header` și `deviz_final_linii` S/D, `dezmembrari_items` S, `todo_tasks` CRUD, `audit_logs` S, `stoc_produse` S/U, `stoc_miscari` S/D, `admin_announcements` CRUD, `comenzi_piese_sh` S/U/D, `config_alerte` S/U și `flota_auto` S/U.
+Date accesate: `service_personal` S/I/U, `auth_profiles` S/U, `devize` S/U/D, `deviz_final_header` și `deviz_final_linii` S/D, `dezmembrari_items` S, `todo_tasks` CRUD, `audit_logs` S, `hub_diagnostic` S, `stoc_produse` S/U, `stoc_miscari` S/D, `admin_announcements` CRUD, `comenzi_piese_sh` S/U/D, `config_alerte` S/U și `flota_auto` S/U.
 
 ### 8.2 Panou control alternativ
 

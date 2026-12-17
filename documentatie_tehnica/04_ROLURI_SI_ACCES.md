@@ -204,6 +204,7 @@ Adminul are bypass în logica dashboardului. Acest bypass UI nu înlocuiește ce
 | Audit | `admin_audit` |
 | Utilizatori | Checkout principal: mapare `admin_useri`; verificarea listei acceptă Admin sau bifa. Istoric LAB: Admin-only |
 | TODO | Exclusiv Admin (`rol_id = 1`), fără cheie separată în `auth_profiles.permissions` |
+| Diagnostic HUB | Exclusiv Admin (`rol_id = 1`), fără cheie separată; în frontend prin `canAccessAdminTab`, iar în DB prin politica `SELECT` de pe `hub_diagnostic`. Vezi [03](03_SUPABASE.md#diagnostic-hub-v1--17122026) |
 
 Tabul TODO este vizibil și accesibil în frontend exclusiv utilizatorilor cu rol Admin (`rol_id = 1`). Nu are permission flag separat în `auth_profiles.permissions` și nu există bifă TODO în Gestionare Useri. Utilizatorii non-Admin nu văd tabul și nu îl pot deschide direct, inclusiv prin apelarea navigării către secțiunea TODO; tentativa de acces direct îi redirecționează către primul tab Admin permis.
 
