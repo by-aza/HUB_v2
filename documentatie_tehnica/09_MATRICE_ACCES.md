@@ -10,6 +10,12 @@ are încă bifa EP. Probe SQL read-only: Admin permis, fără EP refuzat, inclus
 profil cu DF; HTTP anonim refuzat. Nu s-au schimbat bife. Autentificarea reală și
 scrierile în browser rămân NEEDS_REVIEW. [Catalog, ACL și probe](03_SUPABASE.md#ep-productie-verificat-20261105).
 
+## Diagnostic HUB — 17.12.2026
+
+`hub_diagnostic`: SELECT numai pentru `rol_id = 1` (RLS); fără INSERT, UPDATE sau DELETE direct. Orice utilizator
+autentificat poate raporta numai prin RPC-ul `hub_diag_report`, iar autorul vine din sesiune. `anon` nu are acces.
+Detalii și limite: [03](03_SUPABASE.md#diagnostic-hub-v1--17122026).
+
 ## Matrice IMPLEMENTATĂ — 21.10.2026 (istoric)
 
 Această matrice este extrasă din politicile live, identice în LAB și producție. **36 tabele RLS ON / 120 politici.** S=SELECT, I=INSERT, U=UPDATE, D=DELETE. Nu se confundă politica de rând cu GRANT-urile sau cu verificările UI.

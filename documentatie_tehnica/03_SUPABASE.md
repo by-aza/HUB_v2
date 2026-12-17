@@ -1,5 +1,78 @@
 # Integrarea Supabase
 
+## Diagnostic HUB v1 — 17.12.2026
+
+**Stare:** migrarea `supabase/migrations/20261217130000_hub_diagnostic.sql` este aplicată în producție,
+conform confirmării utilizatorului. Interfața Admin și raportarea din Deviz Final sunt confirmate
+în producție printr-un incident `EPQ01` înregistrat și afișat în Admin. Recitirea catalogului live
+nu a făcut parte din această actualizare documentară. Utilizare în aplicație: [Admin](02_MODULE.md#81-panou-admin-principal),
+[acces](04_ROLURI_SI_ACCES.md), [integrare](06_DEPENDENTE_SI_INTEGRARI.md#diagnostic-hub--17122026).
+
+### Tabelul `public.hub_diagnostic`
+
+Un rând este un incident distinct într-o fereastră de 10 minute.
+
+| Coloană | Rol |
+|---|---|
+| `id`, `created_at` | identificator și prima apariție (nu se modifică la deduplicare) |
+| `last_seen_at` | ultima apariție; folosită de filtrele și cardurile din Admin |
+| `expires_at` | `created_at + 30 zile` |
+| `user_id`, `user_name` | utilizatorul autentificat; numele (`porecla`, altfel `email`) este rezolvat în DB |
+| `modul`, `operatie`, `rezumat` | contextul incidentului (max. 60 / 120 / 300 caractere) |
+| `severitate` | `low`, `medium` sau `high` (`CHECK`) |
+| `detalii` | JSON curățat, numai chei permise |
+| `fingerprint`, `bucket`, `aparitii` | deduplicare și contor de apariții |
+
+`UNIQUE(fingerprint, bucket)` este baza deduplicării. Indexurile acoperă `last_seen_at`, `expires_at` și limita pe utilizator.
+
+### RLS și RPC
+
+- RLS este activ. `authenticated` are numai `SELECT`; nu există INSERT, UPDATE sau DELETE direct, iar `anon` și `service_role` nu au acces.
+- Politica `hub_diagnostic_admin_select` citește rândurile cu `expires_at > now()` numai pentru profilul cu `auth_profiles.rol_id = 1`.
+- Scrierea se face numai prin `public.hub_diag_report(p_modul, p_operatie, p_severitate, p_rezumat, p_detalii)`:
+  `SECURITY DEFINER`, `search_path=''`, `EXECUTE` numai pentru `authenticated`.
+  - Autorul vine din `auth.uid()`; clientul nu poate trimite `user_id` sau `user_name`.
+  - Fără sesiune sau cu sesiune anonimă, apelul nu face nimic și nu dă eroare. O severitate invalidă dă `22023`.
+  - Textele se trunchiază, iar tokenurile JWT și adresele de email se maschează.
+  - `detalii` păstrează numai: `code`, `message`, `hint`, `status`, `durata_ms`, `prag_ms`, `requested`, `available`,
+    `id`, `deviz_id`, `ep_import_id`, `ep_alocare_id`, `part_name`, `invoice_number`, ca text, număr sau boolean.
+    Limitele sunt 64 de caractere pentru identificatori, 120 pentru `part_name`, 60 pentru `invoice_number` și 300 pentru restul.
+  - Plafon anti-flood: cel mult 30 de rânduri noi pe minut și utilizator; peste plafon, evenimentul este ignorat.
+- Funcțiile ajutătoare sunt în schema privată `hub_diag_internal`, fără acces pentru roluri API.
+
+### Severitate
+
+| Valoare DB | Etichetă în Admin | Utilizare |
+|---|---|---|
+| `low` | SCĂZUTĂ | erori de business așteptate (`EPQ01`, `23505`, `42501`, `22023`, `P0001`), validări locale, duplicate rezolvate, încărcare lentă 5–15 s |
+| `medium` | MEDIE | eșecuri neașteptate de salvare sau încărcare, inclusiv fără cod, încărcare lentă ≥ 15 s |
+| `high` | MARE | erori critice, clasele SQLSTATE `XX`, `53`, `58` |
+
+Regulile de clasificare sunt în cod (`reportSaveDiagnostic` din `deviz_final.html`, `reportConstatariDiagnostic` din `constatari_v2.js`), nu în DB.
+
+### Deduplicare
+
+- Amprenta serverului este `md5` din utilizator, modul, operație, rezumat cu numerele mascate (`#`) și identificatorii din `detalii`
+  (`id`, `deviz_id`, `ep_import_id`, `ep_alocare_id`, `part_name`, `invoice_number`). Cantități diferite pentru aceeași piesă
+  se unesc; documente sau piese diferite rămân separate.
+- `bucket` este o fereastră fixă de 10 minute (`date_bin`). La conflict, `ON CONFLICT (fingerprint, bucket) DO UPDATE` crește
+  `aparitii`, actualizează `last_seen_at`, `rezumat` și `detalii` cu ultimele valori și păstrează severitatea cea mai mare;
+  `created_at` rămâne cel inițial. Un incident care trece peste limita ferestrei produce două rânduri.
+- Clientul adaugă o deduplicare locală de 60 s și cel mult 20 de evenimente trimise pe încărcare de pagină.
+
+### Retenție
+
+Fiecare rând expiră la 30 de zile: RLS ascunde rândurile expirate, iar migrarea programează jobul `pg_cron`
+`hub-diagnostic-retention` (zilnic, `17 3 * * *`, `DELETE ... WHERE expires_at < now()`). Dacă `pg_cron` lipsește, migrarea
+dă doar `NOTICE`. **NEEDS_REVIEW:** existența și rularea efectivă a jobului în producție nu au fost verificate live.
+
+### Limite verificate
+
+- Local: 28 de verificări SQL pe PostgreSQL (PGlite) cu stub-uri `auth`, fără `pg_cron`; teste UI în Chrome cu Supabase simulat.
+- Producție, confirmat de utilizator: un incident `EPQ01` din Deviz Final a fost înregistrat și afișat în Admin.
+- **NEEDS_REVIEW:** raportarea din Constatări v2 și evenimentele de încărcare lentă nu au fost confirmate în producție.
+
+
 ## Monitorizare baterii service — 09.12.2026
 
 Contract verificat doar în citire în producție, în proiectul

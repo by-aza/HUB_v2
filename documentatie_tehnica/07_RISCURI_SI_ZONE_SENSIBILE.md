@@ -17,6 +17,8 @@ Excepțiile VIEW invoker, registru privat cu SELECT pe două coloane și obiecte
 
 Advisorii au și avertismente preexistente (handle_new_user/search_path, funcții SECURITY DEFINER apelabile, extensie în public și setare Auth); nu s-au modificat aceste obiecte și nu se propune reluarea AUTH avansat.
 
+**Diagnostic HUB — 17.12.2026.** Tabelul `hub_diagnostic` primește texte de eroare din browser. Riscul rezidual este un mesaj Postgres care conține date; pentru a-l limita, DB-ul păstrează numai chei permise, trunchiază și maschează JWT și emailuri. Raportarea este best-effort: evenimentele se pot pierde (offline, redirect, plafon de 30 pe minut), deci tabelul nu este un jurnal complet. Ferestrele fixe de 10 minute pot împărți un incident în două rânduri. Retenția se bazează pe `pg_cron`, neverificat live; RLS ascunde oricum rândurile expirate. Detalii: [03](03_SUPABASE.md#diagnostic-hub-v1--17122026).
+
 Prioritatea limitată este reconcilierea privilegiilor/politicilor/bucketului menționate dacă este cerută separat. Nu este nevoie de infrastructură nouă sau autentificare suplimentară. Lista celor 16 tabele și proveniența sunt în [22_STADIU_RLS_SI_DIRECTIE_SIMPLITATE.md](22_STADIU_RLS_SI_DIRECTIE_SIMPLITATE.md).
 
 ---
