@@ -11,6 +11,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="/js/audit.js"></script>
+    <!-- Diagnostic HUB: raportare tehnică non-blocantă -->
+    <script src="/js/hub-diagnostic.js?v=20261217-df"></script>
     <link rel="stylesheet" href="/css/style.css">
     <!-- notificările atelierului (clopoțelul) -->
     <link rel="stylesheet" href="/css/hub-notificari.css?v=20261214-bell">
@@ -670,7 +672,8 @@
                 return;
             }
             if (type === 'error') {
-                saveStatus.className = 'min-h-5 text-xs text-rose-400';
+                /* mesaj de eroare la salvare: mai mare și lizibil, inclusiv pe mobil */
+                saveStatus.className = 'min-h-5 max-w-xl break-words text-base font-bold leading-snug text-rose-300';
                 return;
             }
             saveStatus.className = 'min-h-5 text-xs text-slate-400';
@@ -2391,6 +2394,34 @@
             if (row) clearEpQtyHighlight();
         });
 
+        /* Diagnostic HUB: raportare sigură a erorilor de salvare; fără payload, client, prețuri sau date financiare */
+        const reportSaveDiagnostic = (error, stage) => {
+            try {
+                if (!window.HubDiag) return;
+                const code = String(error?.code || '');
+                let epq = null;
+                if (code === 'EPQ01') { try { epq = JSON.parse(error.details); } catch (_) { epq = null; } }
+                const detalii = { code: code || undefined, message: String(error?.message || '').slice(0, 200),
+                    deviz_id: String(currentDevizId ?? cleanDbId(devizData.devizNr) ?? '') || undefined };
+                let severitate, rezumat;
+                if (epq && typeof epq === 'object') {
+                    /* EPQ01: eroare de business așteptată; identificatori și cantități, fără alte date */
+                    Object.assign(detalii, { ep_import_id: epq.ep_import_id, ep_alocare_id: epq.ep_alocare_id, part_name: epq.name,
+                        invoice_number: epq.invoice_number, requested: epq.requested, available: epq.available });
+                    severitate = 'low'; rezumat = 'Cantitatea importată depășește disponibilul actual';
+                } else if (stage === 'validare') {
+                    severitate = 'low'; rezumat = `Validare la salvare: ${detalii.message}`;
+                } else if (/^(XX|53|58)/.test(code)) {
+                    severitate = 'high'; rezumat = `Salvare eșuată (eroare critică ${code})`;
+                } else if (['23505', '42501', '22023', 'P0001', 'EPQ01'].includes(code)) {
+                    severitate = 'low'; rezumat = `Salvare refuzată (${code})`;
+                } else {
+                    severitate = 'medium'; rezumat = code ? `Salvare eșuată (${code})` : 'Salvare eșuată (eroare neașteptată)';
+                }
+                window.HubDiag.report({ modul: 'Deviz Final', operatie: 'salvare_deviz_final', severitate, rezumat, detalii });
+            } catch (_) { /* diagnosticul nu afectează salvarea */ }
+        };
+
         async function saveDevizFinal() {
             if (saveInProgress || draftLoading || draftIdentityChanged) return;
             if (draftUnavailable) { setSaveStatus('Devizul sursă nu poate fi verificat. Ciorna este păstrată; nu recrea documentul prin salvare.', 'error'); return; }
@@ -2399,6 +2430,7 @@
             btnSalveazaDeviz.classList.add('opacity-60', 'cursor-not-allowed');
             setSaveStatus('Se salvează...', 'info');
             let localSaveTicket = null;
+            let diagStage = 'pregatire'; // pregatire -> validare -> trimitere (pentru clasificarea diagnosticului)
             try {
                 /* Un răspuns incert repetă exact UUID-ul/payload-ul inițial, înainte de orice editare nouă. */
                 if (HubEpDf.pending) {
@@ -2434,6 +2466,7 @@
                 syncConstatariState();
                 syncManoperaState();
                 recalculatePieseTotals();
+                diagStage = 'validare';
                 /* Un preț EP gol/invalid nu se transformă tacit în zero sau în prețul sursei. */
                 if (devizData.piese.some(item => item.epImport &&
                     (String(item.pretUnitar ?? '').trim() === '' || !Number.isFinite(Number(item.pretUnitar)) || Number(item.pretUnitar) < 0))) {
@@ -2445,6 +2478,7 @@
                 if (!devizData.includeAvans && devizData.avansuri.length) {
                     throw new Error('Avansurile selectate trebuie eliminate explicit înainte de salvare fără avans.');
                 }
+                diagStage = 'trimitere';
                 devizData.nrInmatriculare = normalizePlate(devizData.nrInmatriculare);
                 const header = buildHeaderPayload();
                 const lines = buildLinesPayload();
@@ -2493,6 +2527,7 @@
                 alert('Deviz Salvat!');
             } catch (error) {
                 console.error(error);
+                reportSaveDiagnostic(error, diagStage);
                 const epQtyDetail = parseEpQtyError(error);
                 const message = epQtyDetail ? showEpQtyError(epQtyDetail) : error?.code === '23505'
                     ? (error?.message || 'Sursa este deja folosită sau cererea are alt payload. Reîncarcă înainte de a continua.')
@@ -2685,6 +2720,8 @@
                 await generateNextFinalId();
                 draftLoaded();
             }
+            /* Diagnostic: datele esențiale ale devizului sunt gata; raportează numai încărcarea peste 5 secunde */
+            window.HubDiag?.markReady('Deviz Final', 'incarcare_modul');
             document.querySelector('main').inert = true;
             /* Cererea incertă are prioritate față de dialogul automat de ciorne după reload. */
             await HubEpDf.ready;

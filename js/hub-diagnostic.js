@@ -56,7 +56,8 @@
             /* în afara fluxului curent: raportul nu întârzie acțiunea utilizatorului */
             setTimeout(function () {
                 try {
-                    const client = window.supabaseClient;
+                    /* unele pagini (ex. Constatări v2) definesc clientul ca const global din config.js, fără window.supabaseClient */
+                    const client = window.supabaseClient || (typeof supabaseClient !== 'undefined' ? supabaseClient : null);
                     if (!client || typeof client.rpc !== 'function') return;
                     const timeout = new Promise(function (resolve) { setTimeout(resolve, TIMEOUT_MS); });
                     Promise.race([Promise.resolve(client.rpc('hub_diag_report', payload)), timeout])

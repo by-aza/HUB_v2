@@ -2167,9 +2167,9 @@
                         <p class="mt-1 text-sm text-slate-400">Incidente tehnice raportate de module. Păstrate 30 de zile; se reîmprospătează la 15 secunde cât tabul este vizibil.</p>
                         <!-- carduri incidente distincte, ultimele 24 de ore -->
                         <div class="mt-4 grid gap-3 sm:grid-cols-3">
-                            <div class="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3"><div class="text-xs uppercase tracking-widest text-sky-300">Low · 24h</div><div id="diag-count-low" class="mt-1 text-3xl font-extrabold text-sky-200">–</div></div>
-                            <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3"><div class="text-xs uppercase tracking-widest text-amber-300">Medium · 24h</div><div id="diag-count-medium" class="mt-1 text-3xl font-extrabold text-amber-200">–</div></div>
-                            <div class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3"><div class="text-xs uppercase tracking-widest text-rose-300">High · 24h</div><div id="diag-count-high" class="mt-1 text-3xl font-extrabold text-rose-200">–</div></div>
+                            <div class="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3"><div class="text-xs uppercase tracking-widest text-sky-300">Scăzută · 24h</div><div id="diag-count-low" class="mt-1 text-3xl font-extrabold text-sky-200">–</div></div>
+                            <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3"><div class="text-xs uppercase tracking-widest text-amber-300">Medie · 24h</div><div id="diag-count-medium" class="mt-1 text-3xl font-extrabold text-amber-200">–</div></div>
+                            <div class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3"><div class="text-xs uppercase tracking-widest text-rose-300">Mare · 24h</div><div id="diag-count-high" class="mt-1 text-3xl font-extrabold text-rose-200">–</div></div>
                         </div>
                         <!-- filtre: perioadă, utilizator, modul, severitate, căutare -->
                         <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.4fr)]">
@@ -2183,7 +2183,7 @@
                                 <select id="diag-filter-module" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none"><option value="">Toate</option></select></label>
                             <label class="text-sm text-slate-300"><span class="mb-1 block text-xs uppercase tracking-[0.2em] text-slate-500">Severitate</span>
                                 <select id="diag-filter-severity" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none">
-                                    <option value="">Toate</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+                                    <option value="">Toate</option><option value="high">MARE</option><option value="medium">MEDIE</option><option value="low">SCĂZUTĂ</option>
                                 </select></label>
                             <label class="text-sm text-slate-300"><span class="mb-1 block text-xs uppercase tracking-[0.2em] text-slate-500">Căutare text</span>
                                 <input id="diag-filter-search" type="search" placeholder="Caută în operație sau rezumat..." class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"></label>
@@ -5699,6 +5699,7 @@
 
         // ===== DIAGNOSTIC HUB (citire din tabelul 'hub_diagnostic', numai Admin) =====
         const DIAG_REFRESH_MS = 15000; // interval reîmprospătare cât tabul este vizibil
+        const DIAG_SEVERITY_LABELS = { low: 'SCĂZUTĂ', medium: 'MEDIE', high: 'MARE' }; // etichete vizibile; în DB rămân low/medium/high
         const DIAG_KNOWN_MODULES = ['Deviz Final', 'Constatări v2']; // modulele raportoare inițiale
         let diagTimer = null;
         let diagLoading = false;
@@ -5828,7 +5829,7 @@
                         <td class="px-4 py-3 text-slate-300">${escapeHtml(row.modul)}</td>
                         <td class="px-4 py-3 text-slate-300">${escapeHtml(row.operatie)}</td>
                         <td class="px-4 py-3 text-slate-200">${escapeHtml(row.rezumat)}${repeats}</td>
-                        <td class="px-4 py-3"><span class="diag-badge ${severity}">${severity}</span></td>
+                        <td class="px-4 py-3"><span class="diag-badge ${severity}">${DIAG_SEVERITY_LABELS[severity]}</span></td>
                         <td class="px-4 py-3 text-slate-400"><details data-diag-id="${escapeHtml(row.id)}"${open}><summary class="cursor-pointer text-cyan-300">Detalii</summary><pre class="mt-2 max-w-md whitespace-pre-wrap break-words text-xs text-slate-300">${escapeHtml(details)}</pre></details></td>
                     </tr>`;
             }).join('');
