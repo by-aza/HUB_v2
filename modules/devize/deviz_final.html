@@ -2355,6 +2355,42 @@
             return true;
         }
 
+        /* Evidențiere rând piesă importată care depășește disponibilul (eroare EPQ01 din save_deviz_final) */
+        const clearEpQtyHighlight = () => {
+            pieseRowsBody.querySelectorAll('tr[data-ep-qty-error]').forEach((row) => {
+                row.removeAttribute('data-ep-qty-error');
+                row.style.outline = ''; row.style.outlineOffset = ''; row.style.boxShadow = '';
+            });
+        };
+        /* Citește JSON-ul din error.details; orice format invalid returnează null (se păstrează eroarea generică) */
+        const parseEpQtyError = (error) => {
+            if (error?.code !== 'EPQ01') return null;
+            try {
+                const detail = JSON.parse(error.details);
+                return detail && typeof detail === 'object' && detail.ep_import_id ? detail : null;
+            } catch (_) { return null; }
+        };
+        /* Mesaj RO + comutare pe tab-ul Piese/Materiale + scroll și contur roșu pe rândul afectat */
+        const showEpQtyError = (detail) => {
+            clearEpQtyHighlight();
+            switchTab('tab-piese-materiale');
+            const row = Array.from(pieseRowsBody.querySelectorAll('tr')).find((tr) => tr.epImport?.id === detail.ep_import_id);
+            if (row) {
+                row.setAttribute('data-ep-qty-error', '1');
+                /* contur roșu rând problematic */
+                row.style.outline = '2px solid #ef4444'; row.style.outlineOffset = '-2px';
+                row.style.boxShadow = '0 0 0 3px rgba(239,68,68,.35)';
+                row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            }
+            const invoice = detail.invoice_number ? ` (factura ${detail.invoice_number})` : '';
+            return `Cantitatea importată depășește disponibilul actual: ${detail.name || 'piesă'} — cerut ${detail.requested}, disponibil ${detail.available}${invoice}.`;
+        };
+        /* Editarea rândului marcat scoate evidențierea */
+        pieseRowsBody.addEventListener('input', (event) => {
+            const row = event.target.closest?.('tr[data-ep-qty-error]');
+            if (row) clearEpQtyHighlight();
+        });
+
         async function saveDevizFinal() {
             if (saveInProgress || draftLoading || draftIdentityChanged) return;
             if (draftUnavailable) { setSaveStatus('Devizul sursă nu poate fi verificat. Ciorna este păstrată; nu recrea documentul prin salvare.', 'error'); return; }
@@ -2451,12 +2487,14 @@
                     if (!editedDuringSave) localSaveTicket.signature = draftComparable(captureDraft());
                     localDraft.saved(localSaveTicket); draftMenu?.refresh();
                 }
+                clearEpQtyHighlight();
                 setSaveStatus('Deviz Salvat!', 'success');
                 logAuditDevizFinal(isUpdate ? 'UPDATE' : 'CREATE', devizData.devizNr);
                 alert('Deviz Salvat!');
             } catch (error) {
                 console.error(error);
-                const message = error?.code === '23505'
+                const epQtyDetail = parseEpQtyError(error);
+                const message = epQtyDetail ? showEpQtyError(epQtyDetail) : error?.code === '23505'
                     ? (error?.message || 'Sursa este deja folosită sau cererea are alt payload. Reîncarcă înainte de a continua.')
                     : error?.code === '42501'
                         ? (error?.message || 'Nu aveți permisiunea necesară pentru această operație.')
