@@ -509,6 +509,17 @@
             overflow-y: auto;
             overflow-x: auto;
         }
+        /* Diagnostic HUB: etichete severitate (low / medium / high) */
+        .diag-badge { display: inline-block; border-radius: 9999px; padding: 0.1rem 0.6rem; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; border: 1px solid transparent; }
+        .diag-badge.low { color: #7dd3fc; background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.3); }
+        .diag-badge.medium { color: #fcd34d; background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.3); }
+        .diag-badge.high { color: #fda4af; background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.35); }
+        /* Diagnostic HUB pe mobil: secțiunea curge natural, tabelul derulează orizontal */
+        @media (max-width: 768px) {
+            #sectiune-diagnostic, #sectiune-diagnostic > .admin-fixed-shell, #sectiune-diagnostic .admin-table-panel { height: auto; max-height: none; overflow: visible; }
+            #sectiune-diagnostic .admin-table-panel { flex: none; }
+            #sectiune-diagnostic .admin-table-scroll { overflow-x: auto; overflow-y: visible; }
+        }
         /* Aici se modifică spațiul dintre cardurile secțiunii Audit */
         #sectiune-audit-log .admin-fixed-shell {
             gap: 0.75rem;
@@ -1538,6 +1549,10 @@
             <button id="tab-audit-log" onclick="schimbaTab('sectiune-audit-log', 'tab-audit-log')" class="sidebar-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium cursor-pointer">
                 <span>📋</span> Audit Log
             </button>
+            <!-- Diagnostic HUB: rezervat rolului Admin, ascuns până la confirmarea rolului -->
+            <button id="tab-diagnostic" type="button" onclick="schimbaTab('sectiune-diagnostic', 'tab-diagnostic')" class="sidebar-btn hidden w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium cursor-pointer">
+                <span aria-hidden="true">🩺</span> Diagnostic HUB
+            </button>
             <!-- acces rapid la administrarea pieselor din Dezmembrări -->
             <button id="tab-dezmembrari" onclick="schimbaTab('sectiune-dezmembrari', 'tab-dezmembrari')" class="sidebar-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium cursor-pointer">
                 <span>⚙️</span> Dezmembrări
@@ -2137,6 +2152,60 @@
                                     <tr>
                                         <td colspan="5" class="px-4 py-8 text-center text-slate-500">Se încarcă logurile...</td>
                                     </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== DIAGNOSTIC HUB (citire din tabelul 'hub_diagnostic') ===== -->
+            <div id="sectiune-diagnostic" class="admin-page hidden admin-fixed-section">
+                <div class="w-full max-w-7xl mx-auto admin-fixed-shell gap-4">
+                    <div class="glass-panel p-4 flex-shrink-0">
+                        <h2 class="text-2xl font-bold text-slate-100">Diagnostic HUB</h2>
+                        <p class="mt-1 text-sm text-slate-400">Incidente tehnice raportate de module. Păstrate 30 de zile; se reîmprospătează la 15 secunde cât tabul este vizibil.</p>
+                        <!-- carduri incidente distincte, ultimele 24 de ore -->
+                        <div class="mt-4 grid gap-3 sm:grid-cols-3">
+                            <div class="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3"><div class="text-xs uppercase tracking-widest text-sky-300">Low · 24h</div><div id="diag-count-low" class="mt-1 text-3xl font-extrabold text-sky-200">–</div></div>
+                            <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3"><div class="text-xs uppercase tracking-widest text-amber-300">Medium · 24h</div><div id="diag-count-medium" class="mt-1 text-3xl font-extrabold text-amber-200">–</div></div>
+                            <div class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3"><div class="text-xs uppercase tracking-widest text-rose-300">High · 24h</div><div id="diag-count-high" class="mt-1 text-3xl font-extrabold text-rose-200">–</div></div>
+                        </div>
+                        <!-- filtre: perioadă, utilizator, modul, severitate, căutare -->
+                        <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.4fr)]">
+                            <label class="text-sm text-slate-300"><span class="mb-1 block text-xs uppercase tracking-[0.2em] text-slate-500">Perioadă</span>
+                                <select id="diag-filter-period" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none">
+                                    <option value="1">Ultima oră</option><option value="24" selected>Ultimele 24 ore</option><option value="168">Ultimele 7 zile</option><option value="720">Ultimele 30 zile</option>
+                                </select></label>
+                            <label class="text-sm text-slate-300"><span class="mb-1 block text-xs uppercase tracking-[0.2em] text-slate-500">Utilizator</span>
+                                <select id="diag-filter-user" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none"><option value="">Toți</option></select></label>
+                            <label class="text-sm text-slate-300"><span class="mb-1 block text-xs uppercase tracking-[0.2em] text-slate-500">Modul</span>
+                                <select id="diag-filter-module" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none"><option value="">Toate</option></select></label>
+                            <label class="text-sm text-slate-300"><span class="mb-1 block text-xs uppercase tracking-[0.2em] text-slate-500">Severitate</span>
+                                <select id="diag-filter-severity" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none">
+                                    <option value="">Toate</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+                                </select></label>
+                            <label class="text-sm text-slate-300"><span class="mb-1 block text-xs uppercase tracking-[0.2em] text-slate-500">Căutare text</span>
+                                <input id="diag-filter-search" type="search" placeholder="Caută în operație sau rezumat..." class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"></label>
+                        </div>
+                        <p id="diag-status" class="mt-2 text-xs text-slate-500" role="status"></p>
+                    </div>
+                    <div class="glass-panel admin-table-panel overflow-hidden">
+                        <div class="admin-table-scroll">
+                            <table class="min-w-full text-sm text-slate-200">
+                                <thead class="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wider text-slate-400">
+                                    <tr>
+                                        <th class="px-4 py-3 text-left">Ultima apariție</th>
+                                        <th class="px-4 py-3 text-left">Utilizator</th>
+                                        <th class="px-4 py-3 text-left">Modul</th>
+                                        <th class="px-4 py-3 text-left">Operație</th>
+                                        <th class="px-4 py-3 text-left">Rezumat</th>
+                                        <th class="px-4 py-3 text-left">Severitate</th>
+                                        <th class="px-4 py-3 text-left">Detalii</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="diag-body" class="divide-y divide-slate-800/70">
+                                    <tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">Se încarcă diagnosticul...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -3083,6 +3152,7 @@
             'tab-consumabile': 'sectiune-consumabile',
             'tab-echipe': 'sectiune-echipe',
             'tab-audit-log': 'sectiune-audit-log',
+            'tab-diagnostic': 'sectiune-diagnostic',
             'tab-dezmembrari': 'sectiune-dezmembrari',
             'tab-useri': 'sectiune-useri',
             'tab-todo': 'sectiune-todo'
@@ -3095,6 +3165,7 @@
             'sectiune-consumabile': 'Consumabile',
             'sectiune-echipe': 'Echipe & Departamente',
             'sectiune-audit-log': 'Audit Log',
+            'sectiune-diagnostic': 'Diagnostic HUB',
             'sectiune-dezmembrari': 'Dezmembrări',
             'sectiune-useri': 'Gestionare Useri',
             'sectiune-todo': 'TODO'
@@ -3224,6 +3295,8 @@
         function canAccessAdminTab(tabId, profile = currentAdminProfile) {
             if (tabId === 'tab-todo') return profile?.rol_id === 1;
             if (tabId === 'tab-push') return isAdminUser(profile);
+            /* Diagnostic HUB este exclusiv Admin, fără bifă separată */
+            if (tabId === 'tab-diagnostic') return isAdminUser(profile);
             return hasAdminTabPermission(adminTabPermissionMap[tabId], profile);
         }
 
@@ -3423,6 +3496,8 @@
         // Schimbă secțiunea vizibilă din Admin
         async function schimbaTab(sectiuneId, butonId, options = {}) {
             try {
+                /* reîmprospătarea Diagnostic se oprește la orice schimbare de secțiune */
+                stopDiagnosticRefresh();
                 // Secțiunile rezervate rolului verifică accesul și când sunt deschise direct.
                 const accessTabId = sectiuneId === 'sectiune-push' ? 'tab-push'
                     : sectiuneId === 'sectiune-todo' ? 'tab-todo' : butonId;
@@ -3493,6 +3568,9 @@
                 }
                 if (sectiuneId === 'sectiune-audit-log' && typeof loadAuditLogs === 'function') {
                     loadAuditLogs();
+                }
+                if (sectiuneId === 'sectiune-diagnostic') {
+                    startDiagnosticRefresh();
                 }
                 if (sectiuneId === 'sectiune-dezmembrari') {
                     loadDezmembrariAdmin();
@@ -5617,6 +5695,143 @@
                     </tr>
                 `;
             }
+        }
+
+        // ===== DIAGNOSTIC HUB (citire din tabelul 'hub_diagnostic', numai Admin) =====
+        const DIAG_REFRESH_MS = 15000; // interval reîmprospătare cât tabul este vizibil
+        const DIAG_KNOWN_MODULES = ['Deviz Final', 'Constatări v2']; // modulele raportoare inițiale
+        let diagTimer = null;
+        let diagLoading = false;
+        let diagWired = false;
+        let diagSearchTimer = null;
+        const diagOpenDetails = new Set();
+
+        function diagSectionVisible() {
+            const section = document.getElementById('sectiune-diagnostic');
+            return Boolean(section && !section.classList.contains('hidden')) && document.visibilityState === 'visible';
+        }
+
+        function stopDiagnosticRefresh() {
+            if (diagTimer) { clearInterval(diagTimer); diagTimer = null; }
+        }
+
+        function startDiagnosticRefresh() {
+            if (!isAdminUser()) return;
+            wireDiagnosticFilters();
+            stopDiagnosticRefresh();
+            void loadDiagnosticHub(true);
+            /* reîmprospătare periodică numai cât tabul și pagina sunt vizibile */
+            diagTimer = setInterval(() => { if (diagSectionVisible()) void loadDiagnosticHub(false); }, DIAG_REFRESH_MS);
+        }
+
+        function wireDiagnosticFilters() {
+            if (diagWired) return;
+            diagWired = true;
+            ['diag-filter-period', 'diag-filter-user', 'diag-filter-module', 'diag-filter-severity'].forEach((id) => {
+                document.getElementById(id)?.addEventListener('change', () => void loadDiagnosticHub(true));
+            });
+            document.getElementById('diag-filter-search')?.addEventListener('input', () => {
+                clearTimeout(diagSearchTimer);
+                diagSearchTimer = setTimeout(() => void loadDiagnosticHub(true), 350);
+            });
+            document.getElementById('diag-body')?.addEventListener('toggle', (event) => {
+                const id = event.target?.dataset?.diagId;
+                if (!id) return;
+                if (event.target.open) diagOpenDetails.add(id); else diagOpenDetails.delete(id);
+            }, true);
+            /* la revenirea în pagină se actualizează imediat */
+            document.addEventListener('visibilitychange', () => { if (diagSectionVisible()) void loadDiagnosticHub(false); });
+        }
+
+        /* Fragment sigur pentru .or(): elimină caracterele cu sens în sintaxa PostgREST */
+        function diagSafeSearch(value) {
+            return String(value || '').replace(/[,()*%\\"'`:]/g, ' ').trim().slice(0, 80);
+        }
+
+        function fillDiagnosticSelect(selectId, options, allLabel) {
+            const select = document.getElementById(selectId);
+            if (!select) return;
+            const current = select.value;
+            select.innerHTML = `<option value="">${allLabel}</option>` + options.map(([value, label]) =>
+                `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
+            if (current && options.some(([value]) => value === current)) select.value = current;
+        }
+
+        async function loadDiagnosticHub(showLoading) {
+            if (!isAdminUser() || diagLoading) return;
+            const tbody = document.getElementById('diag-body');
+            const status = document.getElementById('diag-status');
+            if (!tbody) return;
+            diagLoading = true;
+            try {
+                if (!auditProfilesLoaded) await loadAuditProfiles();
+                fillDiagnosticSelect('diag-filter-user', auditProfiles.map((profile) =>
+                    [String(profile.id), getAuditUserDisplayName(profile) || String(profile.id)]), 'Toți');
+                if (showLoading) tbody.innerHTML = '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">Se încarcă diagnosticul...</td></tr>';
+
+                const now = Date.now();
+                const since24h = new Date(now - 24 * 3600 * 1000).toISOString();
+                const hours = Number(document.getElementById('diag-filter-period')?.value) || 24;
+                const sincePeriod = new Date(now - hours * 3600 * 1000).toISOString();
+
+                /* carduri: incidente distincte (rânduri deduplicate) din ultimele 24h, independente de filtre */
+                const countFor = (severity) => sb.from('hub_diagnostic').select('id', { count: 'exact', head: true })
+                    .eq('severitate', severity).gte('last_seen_at', since24h);
+                let query = sb.from('hub_diagnostic').select('*').gte('last_seen_at', sincePeriod)
+                    .order('last_seen_at', { ascending: false }).limit(200);
+                const user = document.getElementById('diag-filter-user')?.value;
+                const mod = document.getElementById('diag-filter-module')?.value;
+                const severity = document.getElementById('diag-filter-severity')?.value;
+                const term = diagSafeSearch(document.getElementById('diag-filter-search')?.value);
+                if (user) query = query.eq('user_id', user);
+                if (mod) query = query.eq('modul', mod);
+                if (severity) query = query.eq('severitate', severity);
+                if (term) query = query.or(`rezumat.ilike.*${term}*,operatie.ilike.*${term}*`);
+
+                const [low, medium, high, list] = await Promise.all([countFor('low'), countFor('medium'), countFor('high'), query]);
+                const failed = [low, medium, high, list].find((result) => result.error);
+                if (failed) throw failed.error;
+                document.getElementById('diag-count-low').textContent = String(low.count ?? 0);
+                document.getElementById('diag-count-medium').textContent = String(medium.count ?? 0);
+                document.getElementById('diag-count-high').textContent = String(high.count ?? 0);
+                renderDiagnosticRows(list.data || []);
+                if (status) status.textContent = `${(list.data || []).length} incidente afișate · actualizat ${formatAuditLogDate(new Date().toISOString())}`;
+            } catch (error) {
+                console.error(error);
+                if (status) status.textContent = '';
+                tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-rose-400">Eroare la încărcarea diagnosticului: ${escapeHtml(error.message || 'Necunoscută')}</td></tr>`;
+            } finally {
+                diagLoading = false;
+            }
+        }
+
+        function renderDiagnosticRows(rows) {
+            const tbody = document.getElementById('diag-body');
+            if (!tbody) return;
+            /* lista de module se completează cu cele văzute în rânduri */
+            const modules = Array.from(new Set(DIAG_KNOWN_MODULES.concat(rows.map((row) => row.modul).filter(Boolean))));
+            fillDiagnosticSelect('diag-filter-module', modules.map((name) => [name, name]), 'Toate');
+            if (!rows.length) {
+                tbody.innerHTML = '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">Nu există incidente pentru filtrele selectate.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = rows.map((row) => {
+                const severity = ['low', 'medium', 'high'].includes(row.severitate) ? row.severitate : 'low';
+                const user = getAuditUserDisplayName(auditProfilesById.get(String(row.user_id || ''))) || row.user_name || '—';
+                const repeats = Number(row.aparitii) > 1 ? ` <span class="text-xs text-slate-500">×${Number(row.aparitii)}</span>` : '';
+                const open = diagOpenDetails.has(String(row.id)) ? ' open' : '';
+                const details = JSON.stringify(row.detalii || {}, null, 2);
+                return `
+                    <tr class="hover:bg-slate-800/40 transition-colors align-top">
+                        <td class="px-4 py-3 text-slate-300 whitespace-nowrap">${escapeHtml(formatAuditLogDate(row.last_seen_at))}</td>
+                        <td class="px-4 py-3 text-slate-100">${escapeHtml(user)}</td>
+                        <td class="px-4 py-3 text-slate-300">${escapeHtml(row.modul)}</td>
+                        <td class="px-4 py-3 text-slate-300">${escapeHtml(row.operatie)}</td>
+                        <td class="px-4 py-3 text-slate-200">${escapeHtml(row.rezumat)}${repeats}</td>
+                        <td class="px-4 py-3"><span class="diag-badge ${severity}">${severity}</span></td>
+                        <td class="px-4 py-3 text-slate-400"><details data-diag-id="${escapeHtml(row.id)}"${open}><summary class="cursor-pointer text-cyan-300">Detalii</summary><pre class="mt-2 max-w-md whitespace-pre-wrap break-words text-xs text-slate-300">${escapeHtml(details)}</pre></details></td>
+                    </tr>`;
+            }).join('');
         }
 
         // Încarcă tabelul administrativ al devizelor din Supabase
