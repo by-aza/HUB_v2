@@ -12,6 +12,16 @@ let manualPlateAutofill = null;
 let manualPlateLookupPromise = null;
 let manualPlateLookupGeneration = 0;
 let listErrorMessage = "";
+/* Diagnostic HUB: raportare non-blocantă; trimite doar modul, operație, cod și mesajul erorii Supabase (fără câmpuri de formular, VIN, număr de înmatriculare sau date client) */
+function reportConstatariDiagnostic(operatie, error, severitate, rezumat) {
+  try {
+    if (!window.HubDiag) return;
+    const code = error && typeof error.code === "string" ? error.code : "";
+    /* mesajul se trimite numai pentru erori cu cod (Supabase/Postgres); celelalte pot conține text liber */
+    const detalii = { code: code || undefined, message: code ? String(error.message || "").slice(0, 200) : undefined };
+    window.HubDiag.report({ modul: "Constatări v2", operatie, severitate: severitate || "medium", rezumat, detalii });
+  } catch (_) { /* diagnosticul nu afectează fluxul */ }
+}
 let servicePeople = [];
 let servicePeopleLoaded = false;
 let servicePeopleError = false;
@@ -688,6 +698,7 @@ async function trySyncConstatareAssignments(constatareId, personIds) {
     return "";
   } catch (error) {
     console.error("Sincronizare constatari_repartizari:", error);
+    reportConstatariDiagnostic("sincronizare_repartizari", error, "medium", "Sincronizarea repartizărilor a eșuat");
     return `Repartizările structurate (constatari_repartizari) nu au putut fi sincronizate: ${error?.message || "eroare necunoscută"}. Textul „Responsabili” a fost salvat; verifică repartizarea.`;
   }
 }
@@ -2265,6 +2276,8 @@ async function saveFinalEstimate() {
       }
     }
     if (!resolvedExisting) {
+      /* conflictele de duplicat sunt rezolvate sau așteptate; restul sunt raportate */
+      reportConstatariDiagnostic("salvare_deviz_final", error, duplicateConflict ? "low" : "medium", "Salvarea devizului final din Constatări a eșuat");
       const message = error?.message || "Devizul final nu a putut fi salvat.";
       setFinalEstimateStatus(message, "error");
       alert(`Devizul final nu a fost salvat. ${message}`);
@@ -2706,6 +2719,7 @@ function renderDetail() {
         }
       } catch (error) {
         console.error(error);
+        reportConstatariDiagnostic("creare_fisa", error, "medium", "Generarea sau salvarea fișei a eșuat");
         alert("Nu s-a putut genera sau salva fișa.");
         createBtn.disabled = false;
         createBtn.textContent = originalText;
@@ -2999,6 +3013,7 @@ function renderDetail() {
         }
       } catch (error) {
         console.error(error);
+        reportConstatariDiagnostic("salvare_constatare", error, "medium", "Salvarea constatării a eșuat");
         alert(error?.message || "Nu s-au putut salva modificările.");
         se.disabled = false;
         se.textContent = originalText;
@@ -3024,6 +3039,7 @@ function renderDetail() {
         await loadCars(currentId);
       } catch (error) {
         console.error("Salvare departament:", error);
+        reportConstatariDiagnostic("salvare_departament", error, "medium", "Salvarea departamentului a eșuat");
         alert("Nu s-a putut salva departamentul.");
         sd.disabled = false;
         sd.textContent = originalText;
@@ -3175,6 +3191,7 @@ async function loadCars(preferredSelectedId = null, options = {}) {
       render();
     } catch (error) {
       console.error(error);
+      reportConstatariDiagnostic("incarcare_date", error, "medium", "Eroare la încărcarea constatărilor");
       if (hasUnsavedChanges) {
         listErrorMessage = "Eroare la încărcarea constatărilor";
         updateFilterCounts();
@@ -3308,6 +3325,8 @@ async function bootstrapConstatariV2() {
     const requestedTab = requestedConstatareId ? readRequestedDepartmentTab() : null;
     if (requestedTab) activeTab = requestedTab;
     await loadCars(requestedConstatareId);
+    /* Diagnostic: lista esențială este utilizabilă; raportează numai încărcarea inițială peste 5 secunde */
+    if (!listErrorMessage) window.HubDiag?.markReady("Constatări v2", "incarcare_initiala");
     /* fișă inexistentă: nu deschidem departamentul altei mașini */
     if (requestedTab && selectedId !== requestedConstatareId) {
       activeTab = "general";
@@ -3334,6 +3353,7 @@ async function bootstrapConstatariV2() {
     startPeriodicRefresh();
   } catch (error) {
     console.error(error);
+    reportConstatariDiagnostic("initializare", error, "medium", "Inițializarea Constatări v2 a eșuat");
     window.location.href = "../../index.html";
   }
 }
