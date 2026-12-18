@@ -191,6 +191,34 @@ directe. Tabelul are RLS activ.
 Pentru comportament, verificările de producție și pașii de revenire, vezi
 [alertele Telegram](25_MONITORIZARE_BATERII.md#6-alerte-telegram).
 
+### Diagnostic ESP32 — 18.12.2026
+
+Aplicat în producție la 18.12.2026 (migrația
+[`20261218184022_esp32_status.sql`](../supabase/migrations/20261218184022_esp32_status.sql);
+versiunea înregistrată în producție este `20261218184022`, numele `esp32_status`). Comportament: [25_MONITORIZARE_BATERII.md](25_MONITORIZARE_BATERII.md#7-diagnostic-esp32).
+
+`public.esp32_status` păstrează un singur rând (`id = 1`), fără istoric:
+`temperature` (numeric, °C), `rssi` (smallint, dBm), `uptime_seconds`
+(bigint), `ip` (text), `updated_at` (`timestamptz NOT NULL DEFAULT now()`,
+setat de funcție). Toate valorile de diagnostic acceptă `NULL`. RLS activ;
+politica `esp32_status_read` permite `SELECT` rolului `authenticated`, ca la
+`bms_status`; `service_role` are `SELECT/INSERT/UPDATE`; `anon` nu are acces.
+
+**Drift producție ↔ sursă locală, constatat read-only la 18.12.2026.**
+`bms-update` v7 din producție conține alerte pentru generator și mai multe
+chat-uri Telegram, absente din sursa locală anterioară. Copia v7 este arhivată
+în [`bms-update-v7`](monitorizare_baterii/surse_productie/bms-update-v7/index.ts)
+(text exportat din platformă; SHA-256 al pachetului platformei
+`c1aaabead06ad92122a49701d6a03ad574ababb30ed21bda86237b6d09a9058b`, neegal
+cu al fișierului sursă). Sursa locală `supabase/functions/bms-update` este
+acum v7 + diagnostic ESP32. Migrațiile `20261211070347_bms_monitor_read` și
+`20261211121733_bms_generator_daily_alerts` există în producție
+(`public.bms_monitor_read()`, `bms_claim_generator`, `bms_finish_generator`,
+`bms_alert_internal.generator_daily`) dar **nu au fișier în repo**:
+**NEEDS_REVIEW**. `bms_monitor_read()` este `SECURITY DEFINER` cu `EXECUTE`
+pentru `anon` și nu este folosită de frontendul local — de verificat dacă
+expunerea anonimă este intenționată.
+
 ## Solicitări Dezmembrări
 
 [Migrarea registrului](../supabase/migrations/20261204213328_dezmembrari_solicitari.sql)

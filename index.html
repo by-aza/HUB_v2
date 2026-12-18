@@ -2127,6 +2127,30 @@
       </div>
       <div class="min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
         <p id="batteryRefreshError" role="status" hidden class="mb-3 text-sm text-warning">Actualizarea datelor a eșuat.</p>
+        <!-- Rând compact diagnostic ESP32 (tabelul 'esp32_status'); 2 coloane pe mobil, un rând de la 640px -->
+        <div id="espStatus" class="mb-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl border border-border bg-background/60 p-3 text-xs sm:flex sm:flex-wrap sm:items-center sm:gap-x-5">
+          <div class="col-span-2 flex items-center gap-2 sm:col-span-1">
+            <i data-lucide="cpu" aria-hidden="true" class="size-4 shrink-0 text-muted-foreground"></i>
+            <span class="text-sm font-semibold">ESP32</span>
+            <span id="espOnline" role="status" class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">Fără date</span>
+          </div>
+          <div class="flex min-w-0 items-center gap-1.5" title="Semnal Wi-Fi">
+            <i data-lucide="wifi" aria-hidden="true" class="size-4 shrink-0 text-muted-foreground"></i>
+            <span id="espRssi" class="truncate tabular-nums">—</span>
+          </div>
+          <div class="flex min-w-0 items-center gap-1.5" title="Temperatură internă">
+            <i data-lucide="thermometer" aria-hidden="true" class="size-4 shrink-0 text-muted-foreground"></i>
+            <span id="espTemp" class="truncate tabular-nums">—</span>
+          </div>
+          <div class="flex min-w-0 items-center gap-1.5" title="Timp de funcționare">
+            <i data-lucide="clock" aria-hidden="true" class="size-4 shrink-0 text-muted-foreground"></i>
+            <span id="espUptime" class="truncate tabular-nums">—</span>
+          </div>
+          <div class="flex min-w-0 items-center gap-1.5" title="Adresă IP locală">
+            <i data-lucide="network" aria-hidden="true" class="size-4 shrink-0 text-muted-foreground"></i>
+            <span id="espIp" class="truncate tabular-nums">—</span>
+          </div>
+        </div>
         <p id="batteryCombinedPower" hidden class="mb-3 text-sm font-semibold text-primary"></p>
         <div id="batteryReadings" class="grid gap-3 sm:grid-cols-2"></div>
       </div>
@@ -2286,6 +2310,80 @@
         pollTimer = setInterval(refresh, refreshMs);
       }
 
+      /* ---- Diagnostic ESP32: independent de bms_status; activ doar cât dialogul este deschis și pagina vizibilă ---- */
+      const espEls = ["Online", "Rssi", "Temp", "Uptime", "Ip"].map(name => document.getElementById("esp" + name));
+      const [espOnline, espRssi, espTemp, espUptime, espIp] = espEls;
+      let espRow = null;
+      let espFetching = false;
+      let espFailed = false;
+      let espTimer;
+      let espStaleTimer;
+
+      /* Timp de funcționare în format uman (secunde → z/h/min). */
+      function formatUptime(seconds) {
+        const total = number(seconds);
+        if (total === null || total < 0) return "—";
+        const s = Math.floor(total);
+        const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+        if (d) return `${d} z ${h} h`;
+        if (h) return `${h} h ${m} min`;
+        if (m) return `${m} min`;
+        return `${s} s`;
+      }
+
+      function renderEsp() {
+        clearTimeout(espStaleTimer);
+        const updated = Date.parse(espRow?.updated_at);
+        const known = Number.isFinite(updated);
+        /* Aceeași regulă de 5 minute ca bateriile, dar calculată doar din timestampul ESP32. */
+        const online = known && Date.now() - updated <= staleMs;
+        const [label, tone] = online ? ["Online", "bg-success/15 text-success"]
+          : known ? ["Offline", "bg-destructive/15 text-destructive"]
+          : [espFailed ? "Indisponibil" : "Fără date", "bg-muted text-muted-foreground"];
+        espOnline.textContent = label;
+        espOnline.className = `rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`;
+        const live = online ? espRow : {};
+        const rssi = number(live.rssi);
+        espRssi.textContent = rssi === null ? "—" : `${numberFormat.format(rssi)} dBm`;
+        espTemp.textContent = measure(live.temperature, "°C");
+        espUptime.textContent = formatUptime(live.uptime_seconds);
+        espIp.textContent = typeof live.ip === "string" && live.ip ? live.ip : "—";
+        if (online && modal.open && !document.hidden) {
+          espStaleTimer = setTimeout(renderEsp, Math.max(0, updated + staleMs + 1 - Date.now()));
+        }
+      }
+
+      /* O singură cerere în curs; eroarea păstrează ultimul rând, supus aceleiași reguli de prospețime. */
+      async function refreshEsp() {
+        if (!active || !modal.open || document.hidden || espFetching) return;
+        espFetching = true;
+        try {
+          const { data, error } = await supabaseClient.from("esp32_status")
+            .select("temperature,rssi,uptime_seconds,ip,updated_at").eq("id", 1).maybeSingle();
+          if (error) throw error;
+          if (!active) return;
+          espRow = data ?? null;
+          espFailed = false;
+        } catch {
+          if (active) espFailed = true;
+        } finally {
+          espFetching = false;
+          renderEsp();
+        }
+      }
+
+      /* Interval de 120 s numai cât dialogul este deschis și fila vizibilă. */
+      function syncEspPolling() {
+        clearInterval(espTimer);
+        clearTimeout(espStaleTimer);
+        if (!active || !modal.open || document.hidden) return;
+        renderEsp();
+        void refreshEsp();
+        espTimer = setInterval(refreshEsp, refreshMs);
+      }
+      renderEsp();
+      if (window.lucide) lucide.createIcons();
+
       /* Butonul, Escape și clicul pe fundal folosesc dialogul nativ. */
       batteryCard.addEventListener("click", () => {
         if (!modal.open) modal.showModal();
@@ -2296,6 +2394,17 @@
         if (event.target === modal) modal.close();
       });
       document.addEventListener("visibilitychange", syncVisibility);
+      /* Diagnostic ESP32: ascultătorii sunt după cel care deschide dialogul, ca modal.open să fie deja adevărat. */
+      batteryCard.addEventListener("click", syncEspPolling);
+      modal.addEventListener("close", syncEspPolling);
+      document.addEventListener("visibilitychange", syncEspPolling);
+      window.addEventListener("hub:before-signout", () => {
+        clearInterval(espTimer);
+        clearTimeout(espStaleTimer);
+        espRow = null;
+        espFailed = false;
+        renderEsp();
+      });
       window.addEventListener("hub:before-signout", () => {
         active = false;
         rows = [];

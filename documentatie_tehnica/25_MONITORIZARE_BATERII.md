@@ -15,6 +15,10 @@ folosește un ESP32 generic, cu ESPHome pe framework-ul ESP-IDF și numele
 | 1 | `15sep2026` | `C8:47:8C:EA:F2:A4` |
 | 2 | `csn1` | `C8:47:8C:EA:F3:75` |
 
+Rețeaua Wi-Fi de la birou, la care se conectează ESP32 în locația curentă,
+este `CSN_Birou_2G` (2,4 GHz). Parola nu se documentează aici; se păstrează
+în `secrets.yaml`, în spațiul securizat de backup.
+
 ESP32 citește BMS-urile prin BLE la 5 secunde și transmite prin HTTPS câte un
 mesaj cu ambele baterii la 120 de secunde. Home Assistant este o integrare
 opțională și independentă. Traseul HUB folosește accesul direct la Supabase
@@ -231,3 +235,65 @@ gateway. Funcția restaurată continuă upsert-ul în `bms_status`.
 Tabelul poate rămâne instalat. La o eventuală reluare, starea alertelor
 reflectă ultimul ciclu procesat înainte de rollback.
 [Sursa verificată pentru rollback](03_SUPABASE.md#bază-verificată-pentru-rollback--10122026)
+
+## 7. Diagnostic ESP32
+
+Starea dispozitivului ESP32 (nu a bateriilor) apare într-un rând compact, în
+dialogul „Baterii service”, deasupra celor două carduri. **Stare: aplicat în
+producție la 18.12.2026** (tabel `esp32_status`; `bms-update` v9,
+`verify_jwt=false`).
+
+**Transport.** Aceeași cerere autentificată de 120 s. Obiectul de la bateria
+cu `id` 1 poate conține `"esp": {"temperature", "rssi", "uptime", "ip"}`
+(`uptime` în secunde; orice câmp poate fi `null`). Firmware-ul vechi, fără
+`esp`, rămâne compatibil: nu se scrie nimic în tabelul ESP32. `esp` de la
+bateria 2 se ignoră.
+
+**Validare** (în [bms-update](../supabase/functions/bms-update/index.ts),
+independentă de telemetria bateriilor): temperatură numerică în −40…150 °C,
+RSSI întreg în −127…0 dBm, uptime numeric (sau șir numeric) în
+0…315.360.000 s, rotunjit în jos (firmware-ul real trimite valori
+fracționare), IP în format IPv4. Un câmp invalid devine `NULL`; un `esp` care nu este obiect se ignoră.
+Scrierea este asincronă (`EdgeRuntime.waitUntil`), cu timeout de 5 s; un eșec
+se înregistrează doar în log și nu modifică răspunsul `200`, telemetria,
+alertele SOC sau cele pentru generator. Schema: vezi
+[03_SUPABASE.md](03_SUPABASE.md#diagnostic-esp32--18122026).
+
+**Interfață.** ESP32 este *Online* dacă `updated_at` (ceasul serverului) are
+cel mult 5 minute, altfel *Offline* cu valorile ascunse (liniuță); *Fără date*
+când nu există rând, *Indisponibil* la eroare de citire fără rând anterior.
+Starea este independentă de `bms_status`. Datele se citesc la deschiderea
+dialogului și la 120 s cât dialogul este deschis și fila vizibilă (la revenirea
+în filă imediat), cu o singură cerere în curs. Cererile se opresc la
+închiderea dialogului, ascunderea filei și deconectare. Cardurile bateriilor
+nu sunt modificate.
+
+### Migrare, publicare și revenire (necesită aprobare)
+
+1. **Migrare:** [`20261218184022_esp32_status.sql`](../supabase/migrations/20261218184022_esp32_status.sql)
+   (aditivă; creează doar `public.esp32_status`).
+2. **Publicare:** `bms-update` din repo, cu `verify_jwt=false`, **după** migrare.
+   Dacă se publică funcția înaintea migrației, scrierea ESP32 eșuează în log,
+   fără efect asupra restului.
+3. **Verificare:** două cicluri de 120 s cu `bms_status.updated_at` avansând și
+   `esp32_status` actualizat; dialogul HUB arată rândul; logurile Edge fără
+   erori noi.
+4. **Revenire:** republică [`bms-update` v7](monitorizare_baterii/surse_productie/bms-update-v7/index.ts)
+   (același `verify_jwt=false`), apoi rulează
+   [rollback-ul](../supabase/rollback/20261218184022_esp32_status.rollback.sql)
+   (`drop table public.esp32_status`). Frontendul vechi/nou tolerează lipsa
+   tabelului (rândul arată „Indisponibil”). Telemetria și alertele nu depind
+   de tabel.
+
+**Producție, 18.12.2026 (ESP32 acasă, ambele BMS offline).** Migrația și v8 aplicate,
+apoi v9 după ce uptime-ul real a fost respins ca `NULL` de validarea strictă
+inițială. Două transmisii reale consecutive după v9: 18:49:32 UTC
+(RSSI −70, 64,4 °C, uptime 1743 s) și 18:51:33 UTC (RSSI −68, 64,4 °C, uptime
+1863 s, IP 192.168.1.152); uptime +120 s, `updated_at` de server identic cu
+`bms_status`, un singur rând în `esp32_status`. Toate răspunsurile HTTP 200,
+fără erori în logurile funcției sau Postgres. Nu s-au trimis citiri simulate
+sau alerte Telegram. Afișarea în HUB cu o sesiune reală: **NEEDS_REVIEW**.
+
+**Verificări locale:** `tests/bms_esp32_status.cjs` (migrare PGlite, granturi,
+handler cu `fetch` simulat) și `tests/bms_esp32_ui.cjs` (Chrome, Supabase
+simulat). Nu dovedesc starea live Supabase sau o sesiune HUB reală.
