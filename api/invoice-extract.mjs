@@ -43,7 +43,7 @@ const extractionSchema = objectSchema({
   visibleLineCount: { type: "integer", minimum: 0 },
   header: fieldsSchema(headerFields),
   supplier: fieldsSchema(supplierFields),
-  lines: { type: "array", items: fieldsSchema(lineFields), maxItems: MAX_LINES },
+  lines: { type: "array", items: fieldsSchema(lineFields) },
   printedTotals: fieldsSchema(totalFields),
   uncertainFields: { type: "array", items: { type: "string" } }
 });
