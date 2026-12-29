@@ -152,6 +152,10 @@
     datePicker: null
   };
 
+  /* Imaginea și cererea AI există doar cât este deschis formularul de factură nouă. */
+  const invoiceAi = { file: null, request: null, initialDate: "", applied: false };
+  const invoiceAiFileHint = "Trage sau lipește o imagine JPEG/PNG de maximum 3,75 MB.";
+
   const supplierUi = {
     editingId: null,
     trigger: null,
@@ -1814,16 +1818,20 @@
   const updateInvoiceFormTotals = () => {
     const totals = { net: 0, vat: 0, gross: 0, dfNet: 0, dfGross: 0 };
     const rates = new Set();
+    let complete = true;
     invoiceLineRows().forEach((row) => {
       const qty = readFormNumber(lineField(row, "qty").value);
       const price = readFormNumber(lineField(row, "price").value);
-      const vatRate = readFormNumber(lineField(row, "vat").value || DEFAULT_NEW_VAT_RATE);
+      const vatRaw = formNumberText(lineField(row, "vat").value);
+      const vatRate = readFormNumber(vatRaw || DEFAULT_NEW_VAT_RATE);
       const markup = readFormNumber(lineField(row, "markup").value);
       const amounts = lineAmounts(formNumberText(lineField(row, "price").value), qty,
-        formNumberText(lineField(row, "vat").value) || DEFAULT_NEW_VAT_RATE,
+        vatRaw || DEFAULT_NEW_VAT_RATE,
         formNumberText(lineField(row, "markup").value));
       const valid = Number.isInteger(qty) && qty > 0 && price > 0 && vatRate >= 0 && vatRate <= 100 && markup > 0
+        && (vatRaw || !row.dataset.aiVatMissing)
         && Object.values(amounts).every(Number.isFinite);
+      if (!valid) complete = false;
       row.querySelector("[data-line-total]").textContent = valid ? formatMoney(amounts.dfGross) : "—";
       row.querySelector("[data-line-vat]").textContent = valid ? formatMoney(amounts.vat) : "—";
       if (valid) {
@@ -1836,7 +1844,9 @@
     els.invoiceTotal.textContent = formatMoney(totals.gross);
     els.invoiceDfSubtotal.textContent = formatMoney(totals.dfNet);
     els.invoiceDfTotal.textContent = formatMoney(totals.dfGross);
-    els.invoiceVatRateSummary.textContent = [...rates].sort((a, b) => a - b).map((rate) => `${formatVatPercent(rate)}%`).join(" + ") || "21%";
+    els.invoiceVatRateSummary.textContent = [...rates].sort((a, b) => a - b).map((rate) => `${formatVatPercent(rate)}%`).join(" + ")
+      || (invoiceAi.applied && !complete ? "—" : "21%");
+    return { totals, complete };
   };
 
   const renumberInvoiceLines = () => {
@@ -1873,12 +1883,12 @@
 
   const addInvoiceLine = (focus = false) => {
     els.invoiceLinesBody.insertAdjacentHTML("beforeend", invoiceLineRowHTML());
-    renumberInvoiceLines();
-    updateInvoiceFormTotals();
-    const row = invoiceLineRows().at(-1);
+    const row = els.invoiceLinesBody.lastElementChild;
     row.dataset.partId = API.uuid();
-    applyInvoiceDefaultPlate();
     if (!invoiceUi.hydrating) {
+      renumberInvoiceLines();
+      updateInvoiceFormTotals();
+      applyInvoiceDefaultPlate();
       const markupInput = lineField(row, "markup");
       markupInput.value = "";
       row.dataset.defaultLoading = "true";
@@ -2042,7 +2052,10 @@
 
       const vatRaw = String(vatInput.value ?? "").trim();
       const vatRate = vatRaw === "" ? DEFAULT_NEW_VAT_RATE : readFormNumber(vatRaw);
-      if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) {
+      // O cotă necitită de AI trebuie completată explicit, inclusiv pentru TVA 0%.
+      if (!vatRaw && row.dataset.aiVatMissing) {
+        addError(`Poziția ${position}: completează cota TVA de pe factură.`, vatInput);
+      } else if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) {
         addError(`Poziția ${position}: cota TVA trebuie să fie între 0 și 100.`, vatInput);
       }
 
@@ -2088,8 +2101,286 @@
     };
   };
 
+  /* Import AI în formular: selecția este locală, iar închiderea anulează cererea curentă. */
+  const setInvoiceAiStatus = (message = "", isError = false) => {
+    els.invoiceAiStatus.textContent = message;
+    els.invoiceAiStatus.classList.toggle("is-error", isError);
+  };
+
+  /* Rândurile de atribuire sunt editabile doar între cererile de citire. */
+  const syncInvoiceAiVehicles = () => {
+    const loading = Boolean(invoiceAi.request);
+    const rows = [...els.invoiceAiVehicles.children];
+    els.invoiceAiAddVehicle.disabled = loading;
+    rows.forEach((row) => {
+      row.querySelectorAll("input").forEach((input) => { input.readOnly = loading; });
+      row.querySelector("[data-ai-remove-vehicle]").disabled = loading;
+    });
+  };
+
+  const addInvoiceAiVehicle = (focus = false) => {
+    const row = els.invoiceAiVehicleTemplate.content.firstElementChild.cloneNode(true);
+    els.invoiceAiVehicles.append(row);
+    syncInvoiceAiVehicles();
+    if (focus) row.querySelector("[data-ai-vehicle-plate]").focus();
+  };
+
+  const syncInvoiceAiControls = () => {
+    const loading = Boolean(invoiceAi.request);
+    els.invoiceAiRead.setAttribute("aria-busy", String(loading));
+    els.invoiceAiChoose.disabled = loading;
+    els.invoiceAiPlate.readOnly = loading;
+    syncInvoiceAiVehicles();
+    els.invoiceAiRead.disabled = loading || !invoiceAi.file;
+    els.invoiceAiRead.textContent = loading ? "Se citește…" : "Citește și completează";
+  };
+
+  const clearInvoiceAiFile = () => {
+    invoiceAi.file = null;
+    els.invoiceAiImage.value = "";
+    els.invoiceAiFile.textContent = invoiceAiFileHint;
+  };
+
+  const hideInvoiceAiPanel = () => {
+    invoiceAi.request?.abort();
+    invoiceAi.request = null;
+    els.invoiceAiPanel.hidden = true;
+    els.invoiceAiToggle.setAttribute("aria-expanded", "false");
+    els.invoiceAiDrop.classList.remove("is-dragging");
+    /* Deschiderea următoare pornește cu zona de atribuiri goală. */
+    els.invoiceAiVehicles.replaceChildren();
+    clearInvoiceAiFile();
+    setInvoiceAiStatus();
+    syncInvoiceAiControls();
+  };
+
+  const resetInvoiceAi = () => {
+    hideInvoiceAiPanel();
+    invoiceAi.applied = false;
+    els.invoiceAiToggle.hidden = false;
+    els.invoiceAiPlate.value = "";
+    els.invoiceAiReview.hidden = true;
+    els.invoiceAiReview.textContent = "";
+    els.invoiceForm.querySelectorAll("[data-ai-review]").forEach((field) => field.removeAttribute("data-ai-review"));
+  };
+
+  const selectInvoiceAiImage = (files) => {
+    if (invoiceAi.request || els.invoiceAiPanel.hidden) return;
+    clearInvoiceAiFile();
+    const [file] = files;
+    if (files.length !== 1 || !file.size || !["image/jpeg", "image/png"].includes(file.type)) {
+      setInvoiceAiStatus("Alege, trage sau lipește un singur fișier JPEG sau PNG.", true);
+    } else if (file.size > 3_750_000) {
+      setInvoiceAiStatus("Imaginea depășește limita de 3,75 MB.", true);
+    } else {
+      invoiceAi.file = file;
+      els.invoiceAiFile.textContent = file.name || "Imagine selectată";
+      setInvoiceAiStatus();
+    }
+    syncInvoiceAiControls();
+  };
+
+  /* Atribuirile folosesc pozițiile originale din răspuns și regulile HUB pentru numere auto. */
+  const readInvoiceAiAssignments = () => {
+    const rawDefault = els.invoiceAiPlate.value.trim();
+    const defaultPlate = normalizePlate(rawDefault);
+    if (rawDefault && !isValidAssignmentPlate(defaultPlate)) {
+      throw new Error("Înmatricularea implicită nu este validă. Exemplu: CT11AAA.");
+    }
+    const positions = new Map();
+    const duplicates = new Set();
+    for (const [index, row] of [...els.invoiceAiVehicles.children].entries()) {
+      const rawPlate = row.querySelector("[data-ai-vehicle-plate]").value.trim();
+      const rawPositions = row.querySelector("[data-ai-vehicle-positions]").value.trim();
+      if (!rawPlate && !rawPositions) continue;
+      const plate = normalizePlate(rawPlate);
+      if (!isValidAssignmentPlate(plate)) {
+        throw new Error(`Mașina ${index + 1}: introdu o înmatriculare validă, de exemplu CT11AAA.`);
+      }
+      for (const value of rawPositions.split(",").map((part) => part.trim())) {
+        const position = Number(value);
+        if (!/^\d+$/.test(value) || !Number.isSafeInteger(position) || position < 1) {
+          throw new Error(`Mașina ${index + 1}: introdu poziții întregi pozitive, separate prin virgule, de exemplu 1, 3, 4.`);
+        }
+        if (positions.has(position)) duplicates.add(position);
+        positions.set(position, plate);
+      }
+    }
+    if (duplicates.size) {
+      throw new Error(`Poziții atribuite de mai multe ori: ${[...duplicates].sort((a, b) => a - b).join(", ")}.`);
+    }
+    return { defaultPlate, positions };
+  };
+
+  const hasInvoiceDraft = () => {
+    const rows = invoiceLineRows();
+    return invoiceAi.applied || els.invoiceSupplier.value || els.invoiceNumber.value.trim() ||
+      els.invoiceNotes.value.trim() || els.invoiceDefaultPlate.value || els.invoiceStatus.value !== "În firmă" ||
+      (invoiceUi.datePicker?.altInput || els.invoiceDate).value !== invoiceAi.initialDate ||
+      rows.length !== 1 || rows.some((row) => row.dataset.markupEdited ||
+        ["name", "code", "price", "plate"].some((field) => lineField(row, field).value) ||
+        lineField(row, "qty").value !== "1" || lineField(row, "vat").value !== String(DEFAULT_NEW_VAT_RATE));
+  };
+
+  const matchInvoiceAiSupplier = (supplier, uncertain) => {
+    const cui = uncertain.has("supplier.taxId") ? "" : supplierCuiKey(supplier.taxId);
+    const nameKey = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("ro-RO");
+    const name = uncertain.has("supplier.name") ? "" : nameKey(supplier.name);
+    const byCui = cui ? DATA.suppliers.filter((item) => supplierCuiKey(item.cui) === cui) : [];
+    if (byCui.length) return byCui.length === 1 ? byCui[0] : null;
+    const byName = name ? DATA.suppliers.filter((item) => nameKey(item.name) === name &&
+      (!cui || !item.cui || supplierCuiKey(item.cui) === cui)) : [];
+    return byName.length === 1 ? byName[0] : null;
+  };
+
+  /* Completează câmpurile verificabile și evidențiază ce trebuie revăzut înainte de salvare. */
+  const populateInvoiceFromAi = (invoice, { defaultPlate, positions }) => {
+    const uncertain = new Set(invoice.uncertainFields);
+    const warnings = [];
+    const reviewField = (field, needsReview) => field.toggleAttribute("data-ai-review", Boolean(needsReview));
+    const supplier = matchInvoiceAiSupplier(invoice.supplier, uncertain);
+    els.invoiceSupplier.value = supplier?.id || "";
+    reviewField(els.invoiceSupplier, !supplier);
+    if (!supplier) warnings.push(invoice.supplier.name
+      ? `Selectează furnizorul citit: ${invoice.supplier.name}.` : "Selectează furnizorul.");
+    els.invoiceNumber.value = normalizeInvoiceNumber(invoice.header.invoiceNumber);
+    setInvoiceDate(invoice.header.invoiceDate);
+    const numberReview = !invoice.header.invoiceNumber || uncertain.has("header.invoiceNumber");
+    const dateReview = !invoice.header.invoiceDate || uncertain.has("header.invoiceDate");
+    reviewField(els.invoiceNumber, numberReview);
+    reviewField(invoiceUi.datePicker?.altInput || els.invoiceDate, dateReview);
+    if (numberReview || dateReview) warnings.push("Verifică numărul și data facturii.");
+    els.invoiceDefaultPlate.value = defaultPlate;
+
+    const fields = { name: "description", code: "partCode", qty: "quantity", price: "netUnitPriceAfterDiscount", vat: "vatRate" };
+    const reviewPositions = [];
+    els.invoiceLinesBody.replaceChildren();
+    invoiceAi.applied = true;
+    invoiceUi.hydrating = true;
+    try {
+      invoice.lines.forEach((line) => {
+        const row = addInvoiceLine();
+        let lineNeedsReview = false;
+        Object.entries(fields).forEach(([field, key]) => {
+          const input = lineField(row, field);
+          input.value = line[key] ?? "";
+          const value = Number(input.value);
+          const needsReview = !input.value || uncertain.has(`lines.${line.position}.${key}`) ||
+            (field === "qty" && (!Number.isInteger(value) || value <= 0)) ||
+            (field === "price" && value <= 0);
+          reviewField(input, needsReview);
+          if (needsReview) lineNeedsReview = true;
+        });
+        if (!lineField(row, "vat").value) row.dataset.aiVatMissing = "true";
+        if (positions.has(line.position)) {
+          lineField(row, "plate").value = positions.get(line.position);
+          row.dataset.plateEdited = "true";
+        }
+        if (lineNeedsReview) reviewPositions.push(line.position);
+      });
+    } finally {
+      invoiceUi.hydrating = false;
+    }
+    applyInvoiceDefaultPlate();
+    renumberInvoiceLines();
+    const { totals, complete } = updateInvoiceFormTotals();
+    clearInvoiceError();
+    updateInvoiceDuplicateFeedback();
+
+    if (reviewPositions.length) warnings.push(`Valori lipsă sau incerte la pozițiile ${reviewPositions.join(", ")}.`);
+    if (invoice.header.currency !== "RON" || uncertain.has("header.currency")) {
+      warnings.push("Verifică moneda facturii. HUB afișează sumele în lei.");
+    } else if (complete) {
+      const labels = { net: "net", vat: "TVA", gross: "brut" };
+      const differences = Object.keys(labels).filter((key) => invoice.printedTotals[key] !== null &&
+        !uncertain.has(`printedTotals.${key}`) &&
+        Math.round(totals[key] * 100) !== Math.round(Number(invoice.printedTotals[key]) * 100));
+      if (differences.length) warnings.push(`Diferă de totalurile tipărite: ${differences.map((key) => labels[key]).join(", ")}.`);
+    }
+    if (Object.keys(invoice.printedTotals).some((key) => uncertain.has(`printedTotals.${key}`))) {
+      warnings.push("Unele totaluri tipărite trebuie verificate pe factură.");
+    }
+    els.invoiceAiReview.textContent = ["Verifică datele citite cu AI înainte de salvare.", ...warnings].join(" ");
+    els.invoiceAiReview.hidden = false;
+  };
+
+  /* Citește sesiunea HUB și transmite exclusiv fișierul, conform contractului endpointului. */
+  const readInvoiceWithAi = async () => {
+    if (invoiceAi.request || !invoiceAi.file || invoiceUi.editingId || invoiceUi.saving ||
+        !API.profile || API.busy || API.stale || API.pending) return;
+    let assignments;
+    try {
+      assignments = readInvoiceAiAssignments();
+    } catch (error) {
+      setInvoiceAiStatus(error.message, true);
+      return;
+    }
+
+    const request = new AbortController();
+    const profileId = API.profile.id;
+    const recordId = invoiceUi.recordId;
+    const body = new FormData();
+    body.append("image", invoiceAi.file);
+    invoiceAi.request = request;
+    syncInvoiceAiControls();
+    setInvoiceAiStatus("Se citește imaginea…");
+    try {
+      const { data: { session } = {}, error } = await supabaseClient.auth.getSession();
+      if (request.signal.aborted) return;
+      if (error || !session?.access_token || session.user?.id !== profileId) {
+        setInvoiceAiStatus("Sesiunea HUB a expirat. Autentifică-te din nou.", true);
+        return;
+      }
+      const response = await fetch("/api/invoice-extract", {
+        method: "POST", headers: { Authorization: `Bearer ${session.access_token}` },
+        body, signal: request.signal, redirect: "error"
+      });
+      const result = await response.json().catch(() => null);
+      if (request.signal.aborted || invoiceUi.recordId !== recordId || API.profile?.id !== profileId) return;
+      if (invoiceUi.saving || API.busy || API.stale || API.pending) {
+        setInvoiceAiStatus("Rezultatul AI nu a fost aplicat. Verifică starea formularului și reîncearcă.", true);
+        return;
+      }
+      if (!response.ok) {
+        const fallback = response.status === 413 ? "Imaginea sau cererea depășește limita de upload."
+          : response.status === 404 ? "Citirea AI este indisponibilă în acest mediu."
+          : "Citirea imaginii a eșuat. Încearcă din nou.";
+        const message = result?.error?.message;
+        setInvoiceAiStatus(typeof message === "string" && message.length <= 300 ? message : fallback, true);
+        return;
+      }
+      const invoice = result?.invoice;
+      if (!invoice?.header || !invoice.supplier || !invoice.printedTotals || !Array.isArray(invoice.uncertainFields) ||
+          !Array.isArray(invoice.lines) || !invoice.lines.length ||
+          invoice.lines.some((line, index) => line?.position !== index + 1)) {
+        setInvoiceAiStatus("Răspunsul AI este incomplet. Formularul nu a fost actualizat.", true);
+        return;
+      }
+      const outOfRange = [...assignments.positions.keys()].filter((position) => position > invoice.lines.length);
+      if (outOfRange.length) {
+        setInvoiceAiStatus(`Factura citită are ${invoice.lines.length} poziții. Poziții în afara intervalului: ${outOfRange.sort((a, b) => a - b).join(", ")}.`, true);
+        return;
+      }
+      if (hasInvoiceDraft() && !window.confirm("Înlocuiești datele și pozițiile deja introduse cu rezultatul citirii AI?")) {
+        setInvoiceAiStatus("Datele introduse au fost păstrate.");
+        return;
+      }
+      populateInvoiceFromAi(invoice, assignments);
+      hideInvoiceAiPanel();
+      els.invoiceAiToggle.focus({ preventScroll: true });
+    } catch {
+      if (!request.signal.aborted) setInvoiceAiStatus("Citirea imaginii a eșuat. Verifică conexiunea și încearcă din nou.", true);
+    } finally {
+      if (invoiceAi.request === request) {
+        invoiceAi.request = null;
+        syncInvoiceAiControls();
+      }
+    }
+  };
+
   const resetInvoiceForm = () => {
     if (!els.invoiceForm) return;
+    resetInvoiceAi();
     invoiceUi.editingId = null;
     invoiceUi.recordId = API.uuid();
     invoiceUi.expectedRevision = 0;
@@ -2100,6 +2391,7 @@
       ...DATA.suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name }))
     ], "");
     setInvoiceDate(localInvoiceToday());
+    invoiceAi.initialDate = (invoiceUi.datePicker?.altInput || els.invoiceDate).value;
     els.invoiceStatus.value = "În firmă";
     els.invoiceNumber.value = "";
     els.invoiceNotes.value = "";
@@ -2157,6 +2449,7 @@
   const closeInvoiceModal = ({ restoreFocus = true } = {}) => {
     if (invoiceUi.saving) return;
     if (els.invoiceModal.hidden) return;
+    resetInvoiceAi();
     if (invoiceUi.datePicker) invoiceUi.datePicker.close();
     els.invoiceModal.hidden = true;
     document.body.classList.remove("ep-modal-open");
@@ -2175,6 +2468,7 @@
     if (!invoice) return;
     openInvoiceModal(trigger);
     invoiceUi.editingId = id;
+    els.invoiceAiToggle.hidden = true;
     invoiceUi.recordId = id;
     invoiceUi.expectedRevision = invoice.revision;
     document.getElementById("invoiceModalTitle").textContent = "Editează factura furnizor";
@@ -3413,6 +3707,20 @@
     els.infoModalOk = document.getElementById("infoModalOk");
     els.invoiceModal = document.getElementById("invoiceModal");
     els.invoiceForm = document.getElementById("invoiceForm");
+    /* Selectori pentru importul AI din modalul de factură nouă. */
+    els.invoiceAiToggle = document.getElementById("invoiceAiToggle");
+    els.invoiceAiPanel = document.getElementById("invoiceAiPanel");
+    els.invoiceAiDrop = document.getElementById("invoiceAiDrop");
+    els.invoiceAiImage = document.getElementById("invoiceAiImage");
+    els.invoiceAiChoose = document.getElementById("invoiceAiChoose");
+    els.invoiceAiFile = document.getElementById("invoiceAiFile");
+    els.invoiceAiPlate = document.getElementById("invoiceAiPlate");
+    els.invoiceAiVehicles = document.getElementById("invoiceAiVehicles");
+    els.invoiceAiVehicleTemplate = document.getElementById("invoiceAiVehicleTemplate");
+    els.invoiceAiAddVehicle = document.getElementById("invoiceAiAddVehicle");
+    els.invoiceAiRead = document.getElementById("invoiceAiRead");
+    els.invoiceAiStatus = document.getElementById("invoiceAiStatus");
+    els.invoiceAiReview = document.getElementById("invoiceAiReview");
     els.invoiceBody = document.getElementById("invoiceBody");
     els.invoiceSupplier = document.getElementById("invoiceSupplier");
     els.invoiceNumber = document.getElementById("invoiceNumber");
@@ -3494,6 +3802,7 @@
         if (altInput) {
           altInput.classList.remove("is-invalid");
           altInput.removeAttribute("aria-invalid");
+          altInput.removeAttribute("data-ai-review");
         }
         clearInvoiceErrorMessage();
       }
@@ -3699,8 +4008,54 @@
     els.invoiceCancel.addEventListener("click", () => closeInvoiceModal());
     els.invoiceForm.addEventListener("submit", saveInvoice);
     els.addInvoiceLine.addEventListener("click", () => addInvoiceLine(true));
+    /* Selecție, drop și paste pentru aceeași imagine transmisă la cererea utilizatorului. */
+    els.invoiceAiToggle.addEventListener("click", () => {
+      if (!els.invoiceAiPanel.hidden) {
+        hideInvoiceAiPanel();
+        return;
+      }
+      if (invoiceUi.editingId || invoiceUi.saving || !API.profile || API.busy || API.stale || API.pending) return;
+      els.invoiceAiPlate.value = els.invoiceDefaultPlate.value;
+      els.invoiceAiPanel.hidden = false;
+      els.invoiceAiToggle.setAttribute("aria-expanded", "true");
+      els.invoiceAiChoose.focus();
+    });
+    /* Adaugă și elimină rânduri din panoul AI, fără să schimbe pozițiile facturii. */
+    els.invoiceAiAddVehicle.addEventListener("click", () => addInvoiceAiVehicle(true));
+    els.invoiceAiVehicles.addEventListener("click", (event) => {
+      const remove = event.target.closest("[data-ai-remove-vehicle]");
+      if (!remove || remove.disabled || remove.hidden) return;
+      const row = remove.closest(".ep-invoice-ai-vehicle");
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      syncInvoiceAiVehicles();
+      (next?.querySelector("[data-ai-vehicle-plate]") || els.invoiceAiAddVehicle).focus();
+    });
+    els.invoiceAiChoose.addEventListener("click", () => els.invoiceAiImage.click());
+    els.invoiceAiImage.addEventListener("change", () => selectInvoiceAiImage([...els.invoiceAiImage.files]));
+    els.invoiceAiDrop.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      if (!invoiceAi.request) els.invoiceAiDrop.classList.add("is-dragging");
+    });
+    els.invoiceAiDrop.addEventListener("dragleave", (event) => {
+      if (!els.invoiceAiDrop.contains(event.relatedTarget)) els.invoiceAiDrop.classList.remove("is-dragging");
+    });
+    els.invoiceAiDrop.addEventListener("drop", (event) => {
+      event.preventDefault();
+      els.invoiceAiDrop.classList.remove("is-dragging");
+      selectInvoiceAiImage([...event.dataTransfer.files]);
+    });
+    els.invoiceModal.addEventListener("paste", (event) => {
+      if (els.invoiceAiPanel.hidden || !event.clipboardData?.files.length) return;
+      event.preventDefault();
+      selectInvoiceAiImage([...event.clipboardData.files]);
+    });
+    els.invoiceAiRead.addEventListener("click", readInvoiceWithAi);
     /* Schimbarea furnizorului reverifică numărul existent, inclusiv în modul de editare. */
-    els.invoiceSupplier.addEventListener("change", updateInvoiceDuplicateFeedback);
+    els.invoiceSupplier.addEventListener("change", () => {
+      els.invoiceSupplier.removeAttribute("data-ai-review");
+      updateInvoiceDuplicateFeedback();
+    });
 
     /* Normalizează în timpul tastării; propagă numărul complet numai la ieșirea din câmp. */
     els.invoiceDefaultPlate.addEventListener("input", () => {
@@ -3708,6 +4063,8 @@
     });
     els.invoiceDefaultPlate.addEventListener("change", applyInvoiceDefaultPlate);
     els.invoiceForm.addEventListener("input", (event) => {
+      if (els.invoiceAiPanel.contains(event.target)) return;
+      event.target.removeAttribute("data-ai-review");
       if (event.target.matches('[data-field="plate"]')) event.target.closest("tr").dataset.plateEdited = "true";
       if (event.target.matches('[data-field="markup"]')) event.target.closest("tr").dataset.markupEdited = "true";
       clearInvoiceErrorMessage();

@@ -1,5 +1,13 @@
 # Stadiu final RLS și direcție definitivă — SIMPLITATE
 
+## Actualizare Setări AI — 30.12.2026
+
+Migrare aplicată conform confirmării utilizatorului: patru tabele `ai_*` cu RLS
+activ, fără politici și fără granturi directe; acces numai prin RPC.
+[Contract](03_SUPABASE.md#setari-consum-ai), [matrice](09_MATRICE_ACCES.md#setari-ai-acces).
+Catalogul live nu a fost recitit; totalurile din auditurile datate de mai jos nu
+includ aceste obiecte.
+
 ## Actualizare EP — producție verificată read-only la 05.11.2026
 
 Backend EP instalat: șapte tabele RLS ON, șapte politici SELECT stricte și două

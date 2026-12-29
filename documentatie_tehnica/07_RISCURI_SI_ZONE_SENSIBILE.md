@@ -1,5 +1,15 @@
 # Riscuri și zone sensibile
 
+## Citire facturi cu AI — 30.12.2026
+
+- Preview și Production împart baza și setările AI: dezactivarea, modelul,
+  instrucțiunile și tarifele schimbate din Preview afectează și Production.
+- `SUPABASE_SERVICE_ROLE_KEY` este o cheie privilegiată în Vercel: rămâne numai
+  server-side; o expunere ocolește RLS pentru întreaga bază.
+- Funcția depinde de obiectele `ai_*`; rollback-ul SQL fără revenirea la funcția
+  anterioară oprește citirea facturilor și șterge istoricul de consum.
+- Imaginea facturii este trimisă la Google; costurile afișate sunt estimări.
+
 ## Riscuri REALE după activare — 21.10.2026
 
 Nu mai există tabel public cu RLS OFF: 36/36 ON în producție și LAB. Riscul vechi „19 tabele publice fără RLS” nu mai este starea actuală. Politicile publice și ACL-urile sunt aliniate, însă există următoarele restanțe:

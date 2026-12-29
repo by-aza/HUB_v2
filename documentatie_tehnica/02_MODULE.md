@@ -346,8 +346,9 @@ Probe: [ep_invoice_duplicate_ui.cjs](../tests/ep_invoice_duplicate_ui.cjs),
 **56 PASS** în Chrome local cu transport simulat: creare/editare, normalizare,
 schimbări de furnizor, corectare, resetarea formularului și salvare.
 
-- Sursele LAB v2.3 au fost integrate local pe `feature-responsive` la 05.11.2026;
-  **backendul EP este instalat și verificat read-only; frontendul nu este publicat**.
+- La transferul surselor LAB v2.3 pe `feature-responsive`, din 05.11.2026,
+  backendul EP era instalat și verificat read-only, iar publicarea frontendului
+  era restantă.
 - Runtime: pagina/CSS/JS EP, `js/evidenta_piese_api.js`, `js/ep_df_import.js` și
   deltele punctuale HUB/Admin/DF/print; destinația folosește configurația sa existentă.
 - În sidebar și carduri: **BIROU, imediat după Căutare Deviz**, accent turcoaz al iconului, fără badge NEW; descrierea cardului este „Facturi, alocări și retururi”, fără mărirea cardului sau a grilei,
@@ -365,6 +366,49 @@ schimbări de furnizor, corectare, resetarea formularului și salvare.
   de verificarea read-only a producției la 05.11; acceptanța
   live rămâne **NEEDS_REVIEW**. [Stadiu și limite](evidenta_piese/PLAN_EVIDENTA_PIESE.md),
   [manifestul exact de transfer](../HANDOFF_CODEX.md).
+
+#### Citire facturi cu AI
+
+În modalul **Factură nouă**, butonul **✨ Citește cu AI** acceptă o imagine
+JPEG sau PNG de maximum 3,75 MB prin selector, drag-and-drop sau lipire.
+**Citește și completează** cere extragerea din [funcția Vercel pentru
+Gemini](06_DEPENDENTE_SI_INTEGRARI.md#extragere-facturi-cu-gemini), apoi
+precompletează formularul existent. Un formular cu date introduse se
+înlocuiește doar după confirmare.
+
+- **Atribuiri:** operatorul adaugă mașini și liste de poziții, de exemplu `1, 3, 5`.
+  HUB normalizează și validează înmatriculările și respinge pozițiile invalide,
+  duplicate sau în afara listei extrase. Atribuirile explicite au prioritate.
+  Celelalte poziții preiau înmatricularea implicită dacă este completată.
+  Cu implicitul gol, acestea rămân neatribuite.
+- **Verificare:** o potrivire unică în registru după CUI sau nume permite
+  selectarea automată a furnizorului. Operatorul selectează furnizorul când
+  potrivirea e incertă. Pozițiile păstrează ordinea tipărită. Valorile lipsă sau
+  incerte sunt semnalate, iar o cotă TVA necitită trebuie completată explicit.
+  Pentru facturi în RON cu linii complet calculabile, HUB compară la ban totalurile
+  de achiziție net, TVA și brut cu totalurile tipărite citite cu încredere.
+  O diferență afișează un avertisment. Totalurile HUB se calculează din linii.
+- **Salvare:** precompletarea reactivează verificarea duplicatului după furnizor și
+  număr. Operatorul verifică rezultatul și apasă **Salvează factura**, care rulează
+  validările existente și apelează `ep_save_invoice`. Extragerea și precompletarea
+  nu salvează factura.
+
+Surse UI: [modal](../modules/stocuri/evidenta_piese.html),
+[logică EP](../js/evidenta_piese.js) și [stiluri EP](../css/evidenta_piese.css).
+
+**Confirmat live în Vercel Preview de utilizator:** extragerea unei facturi
+INTERCARS cu 5 poziții, prețuri unitare nete corecte după discounturi, atribuiri
+către mai multe mașini și poziții rămase neatribuite. Au fost confirmate
+avertismentul de factură duplicată, avertismentul pentru o diferență față de
+totalurile tipărite de 0,01 RON și absența salvării automate.
+
+**Confirmat de utilizator în Preview după integrarea Setărilor AI (30.12.2026):**
+extragere reușită cu atribuiri pe mașini, înregistrarea automată a consumului și
+afișarea raportului și a configurației în [Admin → Setări AI](#setari-ai).
+
+**Acceptanță restantă:** testarea facturilor altor furnizori și acceptanța în
+producție. OpenRouter este o extindere viitoare: nu există adaptor și nu poate
+fi selectat.
 
 ### 6.4 Comenzi piese — placeholder
 
@@ -427,10 +471,32 @@ Consultă [fluxul](05_FLUXURI_PRINCIPALE.md#solicitări-dezmembrări),
 - audit (`admin_audit`);
 - utilizatori și permisiuni (`admin_useri`);
 - Notificări Push, tab rezervat Adminului (`rol_id = 1`). Vezi [setările de expediere](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push).
+- [Setări AI](#setari-ai) (`tab-ai`, secțiunea `sectiune-ai`): exclusiv Admin (`rol_id = 1`), fără bifă în Gestionare Useri;
 - Diagnostic HUB (`tab-diagnostic`, secțiunea `sectiune-diagnostic`, după Audit Log): exclusiv Admin (`rol_id = 1`), fără bifă în Gestionare Useri. Citește `hub_diagnostic`; arată trei carduri cu incidentele distincte din ultimele 24 h (SCĂZUTĂ / MEDIE / MARE), filtre (perioadă, utilizator, modul, severitate, căutare), cel mult 200 de rânduri și detalii expandabile. Se reîmprospătează la 15 s numai cât tabul și pagina sunt vizibile; opțiunile de utilizator se iau din `auth_profiles`. Contractul de date este în [03](03_SUPABASE.md#diagnostic-hub-v1--17122026);
 - TODO; vizibil și accesibil exclusiv Adminului (`rol_id = 1`), fără permisiune separată în `auth_profiles.permissions` și fără bifă TODO în Gestionare Useri. Utilizatorii non-Admin nu văd tabul și nu îl pot deschide direct; tentativa de acces direct îi redirecționează către primul tab Admin permis. Regula de acces frontend este detaliată în [04, §6](04_ROLURI_SI_ACCES.md#6-acces-în-admin).
 
-Date accesate: `service_personal` S/I/U, `auth_profiles` S/U, `devize` S/U/D, `deviz_final_header` și `deviz_final_linii` S/D, `dezmembrari_items` S, `todo_tasks` CRUD, `audit_logs` S, `hub_diagnostic` S, `stoc_produse` S/U, `stoc_miscari` S/D, `admin_announcements` CRUD, `comenzi_piese_sh` S/U/D, `config_alerte` S/U și `flota_auto` S/U.
+Setări AI accesează datele numai prin RPC. Date accesate: `service_personal` S/I/U, `auth_profiles` S/U, `devize` S/U/D, `deviz_final_header` și `deviz_final_linii` S/D, `dezmembrari_items` S, `todo_tasks` CRUD, `audit_logs` S, `hub_diagnostic` S, `stoc_produse` S/U, `stoc_miscari` S/D, `admin_announcements` CRUD, `comenzi_piese_sh` S/U/D, `config_alerte` S/U și `flota_auto` S/U.
+
+<a id="setari-ai"></a>
+
+#### Setări AI
+
+Interfața folosește [logica dedicată](../js/admin_ai.js) și numai RPC-urile
+`ai_admin_*` din [contractul de date](03_SUPABASE.md#setari-consum-ai).
+
+- **Consum:** cost estimat în USD, cereri și tokeni de intrare, ieșire și
+  gândire pentru ziua curentă, luna curentă și total; totaluri zilnice (ultimele
+  62 de zile) și lunare. Preview, Production și Development se văd separat.
+  Consumul necunoscut se afișează distinct de zero.
+- **Istoric:** ultimele 100 de cereri din toate mediile, cu data, utilizatorul
+  (porecla, apoi emailul), funcția, modelul, mediul, statusul, tokenii și costul.
+- **Configurare:** activarea citirii facturilor, furnizorul (Gemini), modelul,
+  instrucțiunile suplimentare (gol implicit, maximum 2000 de caractere) și
+  tarifele pe model. **Setările sunt comune pentru Preview și Production.**
+  Un tarif nou se aplică numai cererilor viitoare. Model gol înseamnă modelul
+  implicit al serverului.
+- **Istoric importat:** totalul din 29.12.2026 este marcat ca import din Google
+  AI Studio, intră în totaluri și nu apare ca cereri sau utilizatori individuali.
 
 ### 8.2 Panou control alternativ
 
