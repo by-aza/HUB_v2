@@ -224,6 +224,15 @@
         #sectiune-echipe .echipe-inline-input:focus {
             border-color: rgba(34, 211, 238, 0.55);
         }
+        /* subtaburile și comutatorul Zilnic/Lunar din Setări AI */
+        .ai-subtab-btn { border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(24, 27, 34, 0.75); color: #9aa4b2; transition: all 180ms ease; }
+        .ai-subtab-btn:hover { color: #f8fafc; border-color: rgba(45, 212, 207, 0.24); }
+        .ai-subtab-btn.active { color: #fff; background: linear-gradient(90deg, rgba(45, 212, 207, 0.18), rgba(34, 211, 238, 0.12)); border-color: rgba(45, 212, 207, 0.35); }
+        /* Setări AI pe desktop: istoric compact, cu rânduri împachetate, fără scroll orizontal */
+        @media (min-width: 1280px) {
+            #admin-ai-history { white-space: normal; font-size: 0.75rem; }
+            #admin-ai-history :is(th, td) { padding-left: 0.4rem; padding-right: 0.4rem; }
+        }
         /* cardurile compacte pentru contoarele modulului Dezmembrări */
         #sectiune-dezmembrari .dez-admin-summary-card {
             border: 1px solid rgba(148, 163, 184, 0.14);
@@ -1771,12 +1780,25 @@
 
             <!-- ===== SETĂRI AI (RPC-uri 'ai_admin_*', numai Admin) ===== -->
             <section id="sectiune-ai" class="admin-page hidden" aria-labelledby="admin-ai-title">
-                <div class="max-w-5xl mx-auto space-y-4">
+                <!-- lățimea maximă a secțiunii Setări AI: 1440px, centrată -->
+                <div class="w-full max-w-[1440px] mx-auto space-y-4">
+                    <h2 id="admin-ai-title" class="sr-only">Setări AI</h2>
+                    <!-- subtaburile secțiunii și reîncărcarea datelor -->
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" data-ai-tab="usage" aria-pressed="true" aria-controls="admin-ai-panel-usage" class="ai-subtab-btn active rounded-xl px-4 py-2 text-sm font-semibold">Consum AI</button>
+                        <button type="button" data-ai-tab="history" aria-pressed="false" aria-controls="admin-ai-panel-history" class="ai-subtab-btn rounded-xl px-4 py-2 text-sm font-semibold">Istoric cereri</button>
+                        <button type="button" data-ai-tab="config" aria-pressed="false" aria-controls="admin-ai-panel-config" class="ai-subtab-btn rounded-xl px-4 py-2 text-sm font-semibold">Configurare AI</button>
+                        <button id="admin-ai-reload" type="button" class="ml-auto rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-200 disabled:opacity-50">Reîncarcă</button>
+                    </div>
+                    <p id="admin-ai-load-status" class="text-sm text-slate-300 empty:hidden" role="status"></p>
+
+                    <!-- subtab: Consum AI -->
+                    <div id="admin-ai-panel-usage" data-ai-panel="usage">
                     <!-- sumar consum: azi, luna curentă și total pentru mediul ales -->
                     <div class="glass-panel p-4 sm:p-6">
                         <div class="flex flex-wrap items-end justify-between gap-3">
                             <div>
-                                <h2 id="admin-ai-title" class="text-xl font-bold text-slate-100">Consum AI</h2>
+                                <h3 class="text-xl font-bold text-slate-100">Consum AI</h3>
                                 <p class="mt-1 text-sm text-slate-400">Cost estimat în USD din tarifele salvate; nu reprezintă factura furnizorului.</p>
                             </div>
                             <label class="text-sm text-slate-300">
@@ -1789,22 +1811,40 @@
                             </label>
                         </div>
                         <div id="admin-ai-summary" class="mt-4 grid gap-3 sm:grid-cols-3"></div>
-                        <!-- totaluri zilnice și lunare; tabelele derulează orizontal pe mobil -->
-                        <h3 class="mt-5 text-sm font-semibold text-slate-100">Zilnic (ultimele 62 de zile)</h3>
-                        <div class="mt-2 max-h-72 overflow-auto rounded-xl border border-slate-800"><table id="admin-ai-daily" class="min-w-full whitespace-nowrap text-sm text-slate-200"></table></div>
-                        <h3 class="mt-5 text-sm font-semibold text-slate-100">Lunar</h3>
-                        <div class="mt-2 max-h-72 overflow-auto rounded-xl border border-slate-800"><table id="admin-ai-monthly" class="min-w-full whitespace-nowrap text-sm text-slate-200"></table></div>
+                        <!-- un singur tabel de totaluri, comutat între zile și luni -->
+                        <div class="mt-5 flex flex-wrap items-center gap-2">
+                            <button type="button" data-ai-scope="day" aria-pressed="true" class="ai-subtab-btn active rounded-xl px-3 py-1.5 text-sm font-semibold">Zilnic</button>
+                            <button type="button" data-ai-scope="month" aria-pressed="false" class="ai-subtab-btn rounded-xl px-3 py-1.5 text-sm font-semibold">Lunar</button>
+                            <span class="text-xs text-slate-500">Zilnic: ultimele 62 de zile.</span>
+                        </div>
+                        <div class="mt-3 overflow-x-auto rounded-xl border border-slate-800"><table id="admin-ai-totals" class="min-w-full whitespace-nowrap text-sm text-slate-200"></table></div>
+                        <div id="admin-ai-totals-pager" class="mt-3 flex flex-wrap items-center justify-end gap-2 text-sm text-slate-400">
+                            <button type="button" data-ai-step="-1" class="rounded-xl border border-slate-700 px-3 py-1.5 text-slate-200 disabled:opacity-40" disabled>Anterior</button>
+                            <span aria-live="polite"></span>
+                            <button type="button" data-ai-step="1" class="rounded-xl border border-slate-700 px-3 py-1.5 text-slate-200 disabled:opacity-40" disabled>Următor</button>
+                        </div>
                         <!-- totaluri istorice importate, deja incluse în sumarul de mai sus -->
                         <ul id="admin-ai-imported" class="mt-3 space-y-1 text-xs text-sky-300"></ul>
                     </div>
+                    </div>
 
+                    <!-- subtab: Istoric cereri -->
+                    <div id="admin-ai-panel-history" data-ai-panel="history" class="hidden">
                     <!-- istoricul cererilor individuale; derulează în ambele direcții -->
                     <div class="glass-panel p-4 sm:p-6">
                         <h2 class="text-xl font-bold text-slate-100">Istoric cereri</h2>
                         <p class="mt-1 text-sm text-slate-400">Ultimele 100 de cereri, din toate mediile. Totalurile importate nu au cereri individuale.</p>
-                        <div class="mt-3 max-h-96 overflow-auto rounded-xl border border-slate-800"><table id="admin-ai-history" class="min-w-full whitespace-nowrap text-sm text-slate-200"></table></div>
+                        <div class="mt-3 overflow-x-auto rounded-xl border border-slate-800"><table id="admin-ai-history" class="min-w-full whitespace-nowrap text-sm text-slate-200"></table></div>
+                        <div id="admin-ai-history-pager" class="mt-3 flex flex-wrap items-center justify-end gap-2 text-sm text-slate-400">
+                            <button type="button" data-ai-step="-1" class="rounded-xl border border-slate-700 px-3 py-1.5 text-slate-200 disabled:opacity-40" disabled>Anterior</button>
+                            <span aria-live="polite"></span>
+                            <button type="button" data-ai-step="1" class="rounded-xl border border-slate-700 px-3 py-1.5 text-slate-200 disabled:opacity-40" disabled>Următor</button>
+                        </div>
+                    </div>
                     </div>
 
+                    <!-- subtab: Configurare AI -->
+                    <div id="admin-ai-panel-config" data-ai-panel="config" class="hidden space-y-4">
                     <!-- configurarea citirii de facturi -->
                     <form id="admin-ai-form" class="glass-panel p-4 sm:p-6">
                         <h2 class="text-xl font-bold text-slate-100">Citire facturi</h2>
@@ -1836,7 +1876,6 @@
                         <p id="admin-ai-status" class="mt-3 text-sm text-slate-300" role="status"></p>
                         <div class="mt-3 flex flex-wrap gap-2">
                             <button id="admin-ai-save" type="submit" class="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" disabled>Salvează setările</button>
-                            <button id="admin-ai-reload" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-200 disabled:opacity-50">Reîncarcă</button>
                         </div>
                     </form>
 
@@ -1856,6 +1895,7 @@
                         </fieldset>
                         <p id="admin-ai-price-status" class="mt-2 text-sm text-slate-300" role="status"></p>
                     </form>
+                    </div>
                 </div>
             </section>
 
@@ -2547,7 +2587,7 @@
     </main>
 
     <!-- Logica panoului Setări AI; folosește clientul 'sb' definit mai jos -->
-    <script src="/js/admin_ai.js?v=1"></script>
+    <script src="/js/admin_ai.js?v=2"></script>
     <script>
         function setMobileSidebarState(isOpen) {
             const sidebar = document.querySelector('.admin-sidebar');

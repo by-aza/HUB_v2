@@ -402,11 +402,13 @@ către mai multe mașini și poziții rămase neatribuite. Au fost confirmate
 avertismentul de factură duplicată, avertismentul pentru o diferență față de
 totalurile tipărite de 0,01 RON și absența salvării automate.
 
-**Rămas de făcut:** mesaj de ghidare centrat în panoul AI și testarea facturilor
-altor furnizori. Sunt planificate **Admin → Setări AI**, alegerea furnizorului
-Gemini/OpenRouter și a modelului din Admin, instrucțiuni editabile de extragere,
-statistici de consum de tokenuri și cost estimat. Publicarea în producție
-urmează după acceptanță.
+**Confirmat de utilizator în Preview după integrarea Setărilor AI (30.12.2026):**
+extragere reușită cu atribuiri pe mașini, înregistrarea automată a consumului și
+afișarea raportului și a configurației în [Admin → Setări AI](#setari-ai).
+
+**Acceptanță restantă:** testarea facturilor altor furnizori și acceptanța în
+producție. OpenRouter este o extindere viitoare: nu există adaptor și nu poate
+fi selectat.
 
 ### 6.4 Comenzi piese — placeholder
 
@@ -469,10 +471,32 @@ Consultă [fluxul](05_FLUXURI_PRINCIPALE.md#solicitări-dezmembrări),
 - audit (`admin_audit`);
 - utilizatori și permisiuni (`admin_useri`);
 - Notificări Push, tab rezervat Adminului (`rol_id = 1`). Vezi [setările de expediere](06_DEPENDENTE_SI_INTEGRARI.md#hub-web-push).
+- [Setări AI](#setari-ai) (`tab-ai`, secțiunea `sectiune-ai`): exclusiv Admin (`rol_id = 1`), fără bifă în Gestionare Useri;
 - Diagnostic HUB (`tab-diagnostic`, secțiunea `sectiune-diagnostic`, după Audit Log): exclusiv Admin (`rol_id = 1`), fără bifă în Gestionare Useri. Citește `hub_diagnostic`; arată trei carduri cu incidentele distincte din ultimele 24 h (SCĂZUTĂ / MEDIE / MARE), filtre (perioadă, utilizator, modul, severitate, căutare), cel mult 200 de rânduri și detalii expandabile. Se reîmprospătează la 15 s numai cât tabul și pagina sunt vizibile; opțiunile de utilizator se iau din `auth_profiles`. Contractul de date este în [03](03_SUPABASE.md#diagnostic-hub-v1--17122026);
 - TODO; vizibil și accesibil exclusiv Adminului (`rol_id = 1`), fără permisiune separată în `auth_profiles.permissions` și fără bifă TODO în Gestionare Useri. Utilizatorii non-Admin nu văd tabul și nu îl pot deschide direct; tentativa de acces direct îi redirecționează către primul tab Admin permis. Regula de acces frontend este detaliată în [04, §6](04_ROLURI_SI_ACCES.md#6-acces-în-admin).
 
-Date accesate: `service_personal` S/I/U, `auth_profiles` S/U, `devize` S/U/D, `deviz_final_header` și `deviz_final_linii` S/D, `dezmembrari_items` S, `todo_tasks` CRUD, `audit_logs` S, `hub_diagnostic` S, `stoc_produse` S/U, `stoc_miscari` S/D, `admin_announcements` CRUD, `comenzi_piese_sh` S/U/D, `config_alerte` S/U și `flota_auto` S/U.
+Setări AI accesează datele numai prin RPC. Date accesate: `service_personal` S/I/U, `auth_profiles` S/U, `devize` S/U/D, `deviz_final_header` și `deviz_final_linii` S/D, `dezmembrari_items` S, `todo_tasks` CRUD, `audit_logs` S, `hub_diagnostic` S, `stoc_produse` S/U, `stoc_miscari` S/D, `admin_announcements` CRUD, `comenzi_piese_sh` S/U/D, `config_alerte` S/U și `flota_auto` S/U.
+
+<a id="setari-ai"></a>
+
+#### Setări AI
+
+Interfața folosește [logica dedicată](../js/admin_ai.js) și numai RPC-urile
+`ai_admin_*` din [contractul de date](03_SUPABASE.md#setari-consum-ai).
+
+- **Consum:** cost estimat în USD, cereri și tokeni de intrare, ieșire și
+  gândire pentru ziua curentă, luna curentă și total; totaluri zilnice (ultimele
+  62 de zile) și lunare. Preview, Production și Development se văd separat.
+  Consumul necunoscut se afișează distinct de zero.
+- **Istoric:** ultimele 100 de cereri din toate mediile, cu data, utilizatorul
+  (porecla, apoi emailul), funcția, modelul, mediul, statusul, tokenii și costul.
+- **Configurare:** activarea citirii facturilor, furnizorul (Gemini), modelul,
+  instrucțiunile suplimentare (gol implicit, maximum 2000 de caractere) și
+  tarifele pe model. **Setările sunt comune pentru Preview și Production.**
+  Un tarif nou se aplică numai cererilor viitoare. Model gol înseamnă modelul
+  implicit al serverului.
+- **Istoric importat:** totalul din 29.12.2026 este marcat ca import din Google
+  AI Studio, intră în totaluri și nu apare ca cereri sau utilizatori individuali.
 
 ### 8.2 Panou control alternativ
 

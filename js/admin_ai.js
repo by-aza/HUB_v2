@@ -5,6 +5,10 @@
     const priceForm = el('price-form');
     let overview = null; // ultimul răspuns 'ai_admin_overview'
     let busy = false;
+    const PAGE_SIZE = { totals: 10, history: 20 }; // rânduri pe pagină
+    const pages = { totals: 1, history: 1 };
+    let scope = 'day'; // 'day' sau 'month'
+    const section = document.getElementById('sectiune-ai');
 
     const errorText = (error) => ({
         '42501': 'Acces rezervat administratorilor HUB.',
@@ -46,6 +50,18 @@
         return box;
     };
 
+    /* paginare în browser peste datele deja primite din RPC */
+    const renderPaged = (name, headers, rows, toCells) => {
+        const count = Math.max(1, Math.ceil(rows.length / PAGE_SIZE[name]));
+        pages[name] = Math.min(Math.max(pages[name], 1), count);
+        const start = (pages[name] - 1) * PAGE_SIZE[name];
+        renderTable(el(name), headers, rows.slice(start, start + PAGE_SIZE[name]).map(toCells));
+        const [previous, label, next] = el(`${name}-pager`).children;
+        previous.disabled = pages[name] === 1;
+        next.disabled = pages[name] === count;
+        label.textContent = `Pagina ${pages[name]} din ${count} · ${rows.length} rânduri`;
+    };
+
     const renderTable = (table, headers, rows) => {
         const head = node('thead', 'sticky top-0 bg-slate-900 text-xs uppercase text-slate-400');
         const body = node('tbody', 'divide-y divide-slate-800/70');
@@ -72,12 +88,12 @@
 
     /* ultimele 100 de cereri individuale, din toate mediile; importurile nu apar aici */
     const renderHistory = () => {
-        renderTable(el('history'),
+        renderPaged('history',
             ['Data și ora', 'Utilizator', 'Funcție', 'Model', 'Mediu', 'Status', 'Intrare', 'Ieșire', 'Gândire', 'Cost USD'],
-            overview.history.map((row) => [when(row.created_at), row.username,
+            overview.history, (row) => [when(row.created_at), row.username,
                 featureLabels[row.feature] ?? row.feature, row.model, row.environment,
                 `${statusLabels[row.status] ?? row.status}${row.error_code ? ` · ${row.error_code}` : ''}`,
-                num(row.input_tokens), num(row.output_tokens), num(row.thinking_tokens), cost(row.cost_usd)]));
+                num(row.input_tokens), num(row.output_tokens), num(row.thinking_tokens), cost(row.cost_usd)]);
     };
 
     /* Preview și Production se afișează separat, după mediul ales */
@@ -90,8 +106,7 @@
             card('Luna curentă', find('month', overview.today.slice(0, 7))),
             card('Total general', find('total'))
         );
-        renderTable(el('daily'), totalHeaders, rows.filter((row) => row.scope === 'day').map(totalCells));
-        renderTable(el('monthly'), totalHeaders, rows.filter((row) => row.scope === 'month').map(totalCells));
+        renderPaged('totals', totalHeaders, rows.filter((row) => row.scope === scope), totalCells);
         el('imported').replaceChildren(...overview.imported
             .filter((row) => row.environment === el('environment').value)
             .map((row) => node('li', 'break-words', `Importat din Google AI Studio · ${row.date} · ${row.provider} / ${row.model} · ${num(row.requests)} cereri · intrare ${num(row.input_tokens)} · ieșire ${num(row.output_tokens)} · cost estimat $${Number(row.cost_usd).toFixed(8)}`)));
@@ -140,9 +155,35 @@
         }
     }
 
-    window.loadAdminAiSettings = () => run(el('status'), async () => { await load(); fillForms(); }, '');
+    window.loadAdminAiSettings = () => run(el('load-status'), async () => { await load(); fillForms(); }, '');
 
-    el('environment').addEventListener('change', renderUsage);
+    /* marchează butonul activ dintr-un grup de subtaburi sau comutator */
+    const setActive = (buttons, active) => buttons.forEach((button) => {
+        button.classList.toggle('active', button === active);
+        button.setAttribute('aria-pressed', String(button === active));
+    });
+
+    section.querySelectorAll('[data-ai-tab]').forEach((button, _, buttons) => button.addEventListener('click', () => {
+        setActive(buttons, button);
+        section.querySelectorAll('[data-ai-panel]').forEach((panel) =>
+            panel.classList.toggle('hidden', panel.dataset.aiPanel !== button.dataset.aiTab));
+    }));
+
+    section.querySelectorAll('[data-ai-scope]').forEach((button, _, buttons) => button.addEventListener('click', () => {
+        setActive(buttons, button);
+        scope = button.dataset.aiScope;
+        pages.totals = 1;
+        renderUsage();
+    }));
+
+    Object.keys(pages).forEach((name) => el(`${name}-pager`).addEventListener('click', (event) => {
+        const step = Number(event.target.closest('[data-ai-step]')?.dataset.aiStep);
+        if (!step || !overview) return;
+        pages[name] += step;
+        renderUsage();
+    }));
+
+    el('environment').addEventListener('change', () => { pages.totals = 1; renderUsage(); });
     el('reload').addEventListener('click', () => void window.loadAdminAiSettings());
 
     form.addEventListener('submit', (event) => {

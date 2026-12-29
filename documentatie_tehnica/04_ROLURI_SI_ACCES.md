@@ -191,6 +191,11 @@ Adminul are bypass în logica dashboardului. Acest bypass UI nu înlocuiește ce
 
 **Dovadă istorică LAB, 22.10.2026:** gestionarea utilizatorilor, rolurilor și permisiunilor era destinată exclusiv Adminului și restricționată astfel în codul acelui mirror; `admin_useri` și `panou_control` nu delegau administrarea acolo. Pentru sursele repository-ului principal se aplică tabelul local de la început, iar pentru DB este necesară verificare separată.
 
+**Setări AI (30.12.2026):** tab exclusiv Admin (`rol_id = 1`), fără cheie de
+permisiune delegabilă. Regula este impusă și în RPC-urile `ai_admin_*`, nu numai
+în interfață; vezi [matricea](09_MATRICE_ACCES.md#setari-ai-acces). Citirea
+facturilor păstrează accesul EP: Admin sau `evidenta_piese: true`.
+
 `admin.html` filtrează taburile astfel:
 
 | Tab | Cheie |

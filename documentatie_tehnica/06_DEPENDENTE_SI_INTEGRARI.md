@@ -109,15 +109,41 @@ către Gemini `generateContent`. HUB nu scrie imaginea în Storage, pe disc sau 
 | Variabilă Vercel | Rol |
 |---|---|
 | `GEMINI_API_KEY` | Secret folosit numai pe server pentru autentificarea la Gemini. |
-| `GEMINI_MODEL` | Opțională. Modelul implicit este `gemini-3.1-flash-lite`. |
 | `SUPABASE_URL` | URL-ul proiectului Supabase care emite sesiunea HUB. |
 | `SUPABASE_ANON_KEY` | Cheia publică `anon` sau `publishable` a aceluiași proiect. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Secret numai pe server, pentru setări și consum AI. Acceptă cheia `service_role` sau o cheie `sb_secret_…`. |
+
+Cele patru variabile de mai sus sunt obligatorii; lipsa oricăreia produce 503.
+`GEMINI_MODEL` este opțională (implicit `gemini-3.1-flash-lite`), iar modelul
+salvat în Admin are prioritate. `VERCEL_ENV`, furnizată de Vercel, separă
+consumul `production` / `preview`; orice altă valoare devine `development`.
+Preview și Production folosesc **aceeași bază Supabase**. Migrarea
+[`20261229120000_ai_settings_usage.sql`](03_SUPABASE.md#setari-consum-ai)
+trebuie să existe înaintea funcției.
 
 Browserul transmite tokenul sesiunii HUB ca `Authorization: Bearer …`. Funcția
 verifică utilizatorul la Supabase `/auth/v1/user` și citește
 `id, rol_id, permissions` din `auth_profiles` cu același token și cheia publică.
 Accesul cere Admin (`rol_id = 1`) sau valoarea booleană
-`permissions.evidenta_piese === true`. Cheia Gemini este trimisă doar către Google.
+`permissions.evidenta_piese === true`. Cheia Gemini este trimisă doar către Google,
+iar cheia server Supabase doar către proiectul Supabase; niciuna nu ajunge în browser.
+
+**Setări și consum:** după validarea imaginii și înainte de apelul Gemini,
+serverul apelează `ai_usage_start`, care verifică activarea, stabilește modelul
+și instrucțiunile și deschide înregistrarea. Funcționalitate dezactivată: 403
+`AI_DISABLED`; setări sau înregistrare indisponibile: 503. În ambele cazuri
+Gemini nu este apelat. După răspuns, `ai_usage_finish` închide înregistrarea cu
+succes sau cod de eroare. Dacă închiderea eșuează, factura citită se returnează,
+iar rândul rămâne `pending`, cu consum necunoscut.
+
+Tokenii provin din `usageMetadata`. Un câmp absent este 0 numai când totalul
+raportat confirmă suma; altfel rămâne necunoscut. Costul este o estimare din
+tarifele salvate (gândirea la tariful de ieșire); discounturile pentru cache nu
+sunt aplicate și valoarea nu înlocuiește factura Google.
+
+**Instrucțiuni:** regulile obligatorii de extragere și schema răspunsului rămân
+în cod și sunt trimise primele. Textul opțional din Admin se adaugă după ele, ca
+note care nu le înlocuiesc; validarea server-side a răspunsului nu se schimbă.
 
 **Contract:** succesul returnează `{ invoice: { header, supplier, lines, printedTotals, uncertainFields } }`.
 Antetul include numărul, data ISO și moneda. Furnizorul are denumire și CUI.
@@ -142,6 +168,8 @@ sanitizat provine dintr-o listă de texte fixe. Logul exclude corpul brut al
 răspunsului, cheile, tokenurile, imaginile și datele facturilor. Funcția
 returnează către UI erori controlate pentru cotă, timeout și răspuns incomplet
 sau invalid. [Fluxul operatorului, probele Preview și restanțele](02_MODULE.md#citire-facturi-cu-ai).
+Probele locale: [endpoint](../tests/ai_invoice_usage.cjs) și
+[migrare](../tests/ai_settings_db.cjs), fără apeluri live.
 
 ## Dependențe locale — reconciliere statică la 03.11.2026
 

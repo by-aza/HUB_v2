@@ -1,5 +1,53 @@
 # Integrarea Supabase
 
+<a id="setari-consum-ai"></a>
+
+## Setări și consum AI — 30.12.2026
+
+**Stare:** migrarea `supabase/migrations/20261229120000_ai_settings_usage.sql`
+este **aplicată** în baza comună Preview/Production (`xyovkxmtbvgcwavuyxxu`),
+conform confirmării utilizatorului. Catalogul live nu a fost recitit la această
+actualizare. Rollback-ul din `supabase/rollback/` șterge definitiv istoricul de
+consum și tarifele; necesită export și aprobare separată.
+
+| Tabel public | Rol |
+|---|---|
+| `ai_feature_settings` | Un rând pe funcție (`invoice_extraction`): activare, furnizor (numai `gemini`), model, instrucțiuni, revizie. |
+| `ai_model_prices` | Tarife USD / 1M tokeni, doar adăugare; ultimul rând pe model este curent. |
+| `ai_usage` | Un rând per cerere: utilizator, moment, funcție, furnizor, model, mediu, status, cod de eroare, tokeni, tarifele copiate și costul. `NULL` înseamnă necunoscut. |
+| `ai_usage_imported` | Totaluri istorice externe, unice pe sursă, dată, mediu, furnizor și model. |
+
+Nu se stochează imagini, date de factură, chei sau tokenuri de autorizare.
+Tariful copiat în fiecare rând păstrează costul istoric după schimbarea tarifului.
+
+| RPC | Executant | Rol |
+|---|---|---|
+| `ai_usage_start`, `ai_usage_finish` | `service_role` | Deschide și închide o singură dată înregistrarea. |
+| `ai_admin_overview` | `authenticated`, verificare Admin | Setări, tarife, totaluri pe mediu, import și ultimele 100 de cereri. |
+| `ai_admin_save_settings`, `ai_admin_add_price` | `authenticated`, verificare Admin | Salvare cu revizie (`PT409` la conflict) și tarif nou. |
+
+Toate tabelele au RLS activ, fără politici și fără granturi directe pentru
+`anon`, `authenticated` sau `service_role`; accesul este numai prin aceste
+funcții `SECURITY DEFINER`.
+
+**Istoric importat din Google AI Studio:** 29.12.2026, `preview`, `gemini` /
+`gemini-3.1-flash-lite`, 7 cereri, 8117 tokeni de intrare, 2069 de ieșire, cost
+estimat 0,00513275 USD (0,25 / 1,50 USD per 1M). Statusul și tokenii de gândire
+nu sunt specificați de sursă. Nu există rânduri individuale corespondente.
+
+**Confirmat live în Preview de utilizator:** totalul importat de 7 cereri,
+raportul și configurația Admin, plus o cerere înregistrată automat pentru
+utilizatorul `aza`: 1443 tokeni de intrare, 517 de ieșire, 0 de gândire, cost
+estimat 0,00113625 USD.
+
+**Backup validat înaintea migrării:**
+`BACKUP_HUB_SUPABASE/xyovkxmtbvgcwavuyxxu/20261229T221437Z` (director extern,
+ora UTC): `production.dump` 2.590.946 octeți și `roles.sql` 5.799 octeți, fără
+parole; SHA-256 în `manifest.json`. Arhiva a fost listată (1764 intrări) și
+decodată integral; numărul de rânduri din cele 56 de tabele `public` (14.012)
+a coincis cu producția, fără tabele `ai_*`. **Restaurarea reală nu a fost
+demonstrată.** Fișierele Storage nu sunt incluse.
+
 ## Diagnostic HUB v1 — 17.12.2026
 
 **Stare:** migrarea `supabase/migrations/20261217130000_hub_diagnostic.sql` este aplicată în producție,

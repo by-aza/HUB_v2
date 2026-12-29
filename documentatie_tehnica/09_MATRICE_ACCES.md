@@ -10,6 +10,22 @@ are încă bifa EP. Probe SQL read-only: Admin permis, fără EP refuzat, inclus
 profil cu DF; HTTP anonim refuzat. Nu s-au schimbat bife. Autentificarea reală și
 scrierile în browser rămân NEEDS_REVIEW. [Catalog, ACL și probe](03_SUPABASE.md#ep-productie-verificat-20261105).
 
+<a id="setari-ai-acces"></a>
+
+## Setări AI — 30.12.2026
+
+| Actor | `ai_admin_*` | `ai_usage_start` / `finish` | Acces direct la tabelele `ai_*` |
+|---|---|---|---|
+| Admin (`rol_id = 1`) | da | nu | nu |
+| Alt utilizator autentificat | refuzat (`42501`) | nu | nu |
+| `anon` | fără EXECUTE | nu | nu |
+| `service_role` (numai server Vercel) | fără EXECUTE | da | nu |
+
+Granturile și refuzurile sunt verificate local pe PostgreSQL de test (PGlite).
+În Preview este confirmată de utilizator numai folosirea Admin; refuzul pentru
+alte roluri nu a fost probat live (**NEEDS_REVIEW**).
+[Contract](03_SUPABASE.md#setari-consum-ai).
+
 ## Diagnostic HUB — 17.12.2026
 
 `hub_diagnostic`: SELECT numai pentru `rol_id = 1` (RLS); fără INSERT, UPDATE sau DELETE direct. Orice utilizator
