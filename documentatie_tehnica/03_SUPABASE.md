@@ -219,6 +219,68 @@ acum v7 + diagnostic ESP32. Migrațiile `20261211070347_bms_monitor_read` și
 pentru `anon` și nu este folosită de frontendul local — de verificat dacă
 expunerea anonimă este intenționată.
 
+### System Log
+
+La inspecția read-only din 29.12.2026, `bms-update` v9 avea
+`verify_jwt=false` și sursa identică cu fișierul local de la `ce08733`
+(SHA-256 al sursei `13c7cef6a756b25022d37270b7af64b0ffd5080d668809e4b7bd38c4efd8d6cb`).
+Producția avea `pg_cron` 1.6.4 și politicile SELECT pentru sesiunile
+`authenticated` pe `bms_status` și `esp32_status`.
+
+Tot la 29.12.2026, a fost aplicată [migrația System Log](../supabase/migrations/20261229091105_bms_system_log.sql).
+Supabase a înregistrat conținutul fișierului `20261229091105_bms_system_log.sql`
+sub numele `bms_system_log`, cu versiunea `20261229102055` în istoricul de
+producție. Tratează migrația ca deja aplicată la pregătirea unui transfer
+ulterior. Au fost verificate tabelele, politicile RLS, granturile RPC și
+starea activă a jobului `hub-bms-log-retention`. A fost publicată numai
+funcția `bms-update` v10, cu `verify_jwt=false`. Sursa publicată a
+coincis cu cea locală. Două transmisii cu firmware-ul anterior au
+returnat HTTP 200, iar telemetria, diagnosticul ESP32, starea alertelor
+SOC și citirea RPC pentru monitorul Windows au funcționat în acea
+fereastră.
+
+- `public.bms_log_events` reține BMS-ul, timpul original în secunde,
+  codul brut și `first_observed_at` din ceasul PostgreSQL. Fereastra
+  este de 168 de ore de la prima observare, indiferent cât timp a trecut
+  pe ceasul BMS. RLS exclude imediat datele expirate. Jobul
+  `hub-bms-log-retention` șterge rândurile eligibile la minutul 17 al
+  fiecărei ore.
+- `public.bms_log_sync` păstrează ultimul contor raportat și
+  `last_synced_at` per BMS, după un import valid, inclusiv când jurnalul
+  este gol sau conține doar duplicate.
+- `bms_log_internal.seen` păstrează durabil o amprentă SHA-256 per
+  BMS și pereche timp–cod, fără descriere, timestamp de observare sau
+  metadate de sincronizare. Registrul crește cu numărul de perechi noi
+  și previne reapariția lor după ce cron șterge rândurile de eveniment.
+  Nu se folosește poziția în cadru sau o ordine presupusă a timpului
+  BMS. Citirile cu timestampuri mai mici după o resetare pot introduce
+  perechi noi. Perechile identice rămân ambigue și sunt deduplicate.
+- `public.bms_import_logbook(integer, bigint, jsonb)` validează și
+  importă atomic un lot, cu acces `service_role`. Sincronizarea pe BMS
+  se serializează prin upsert pe rândul bateriei, iar cheia unică a
+  amprentelor protejează împotriva importurilor repetate.
+- `public.bms_read_logbook(integer, integer)` întoarce
+  `last_synced_at`, `events` și `has_more`. Fiecare pagină are până la
+  100 de evenimente în ordinea inversă a importului. `occurrences`
+  numără aparițiile distincte ale codului în întreaga fereastră.
+  RPC-ul rulează cu drepturile apelantului. Jurnalul se citește cu
+  sesiunea `authenticated` existentă. Rolul `anon` nu are granturi
+  pe tabele sau RPC-uri.
+
+Același `POST /functions/v1/bms-update` și același header
+`x-bms-token` acceptă o cerere separată de jurnal, cu limita de 4.096
+de caractere a handlerului. Formatul este
+`{"logbooks":[{"id":1,"reported_count":7418,"entries":[[14868494,100]]}]}`.
+Pot fi prezente unul sau ambele ID-uri, fiecare o singură dată. Un cadru
+are maximum 50 de perechi `[secunde_BMS, cod]`. O baterie fără răspuns
+lipsește din corp. Un jurnal confirmat gol trimite
+`"reported_count":0,"entries":[]`. Răspunsul conține ID-urile confirmate
+în `synced` și are HTTP 200 când au reușit toate loturile sau 502 la
+eșecul unui lot de import. Forma originală de telemetrie, diagnosticul și
+alertele continuă pe ramura existentă. Remedierea timeoutului ESP32,
+rezultatele celor două cicluri de producție după OTA și procedura de
+revenire sunt în [Monitorizare baterii service](25_MONITORIZARE_BATERII.md#8-system-log).
+
 ## Solicitări Dezmembrări
 
 [Migrarea registrului](../supabase/migrations/20261204213328_dezmembrari_solicitari.sql)

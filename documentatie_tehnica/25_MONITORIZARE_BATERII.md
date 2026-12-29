@@ -297,3 +297,228 @@ sau alerte Telegram. Afișarea în HUB cu o sesiune reală: **NEEDS_REVIEW**.
 **Verificări locale:** `tests/bms_esp32_status.cjs` (migrare PGlite, granturi,
 handler cu `fetch` simulat) și `tests/bms_esp32_ui.cjs` (Chrome, Supabase
 simulat). Nu dovedesc starea live Supabase sau o sesiune HUB reală.
+
+## 8. System Log
+
+La 29.12.2026, firmware-ul de pe `hub-energy-01` și backendul Supabase
+au trecut verificarea în producție. Interfața System Log din
+[index.html](../index.html) rămâne locală până la aprobarea publicării.
+
+În dialogul **Baterii service**, butonul **System Log** înlocuiește
+detaliile cu două jurnale derulabile separat. Sub 640 px, selectorul
+afișează pe rând câte o baterie. **Înapoi** restabilește detaliile.
+Jurnalul se citește la intrare, la fiecare 120 s cât e vizibil și când
+utilizatorul revine în filă. Interfața afișează codul și descrierea JK,
+timpul BMS în formatul original `172D02H08M14S`, tipul evenimentului și
+numărul de apariții distincte ale codului în jurnalul reținut. Fiecare
+eveniment își păstrează rândul. Ultima sincronizare folosește ceasul bazei.
+După 5 minute fără un import reușit, jurnalul apare ca expirat. Starea
+offline vine din telemetria BMS, iar lipsa unui răspuns, jurnalul gol și
+eroarea de citire au stări separate.
+
+### Pregătirea ESPHome
+
+[Patch-ul JK](../firmware/hub-energy-01/jk-bms-logbook.patch) se aplică
+peste revizia upstream testată
+[`aeb83c249c54bd10434fc01a78d9753d385c9d04`](https://github.com/syssi/esphome-jk-bms/tree/aeb83c249c54bd10434fc01a78d9753d385c9d04).
+[Decodorul upstream](https://github.com/syssi/esphome-jk-bms/blob/aeb83c249c54bd10434fc01a78d9753d385c9d04/components/jk_bms_ble/jk_bms_ble.cpp)
+verifică suma cadrului și decodifică răspunsul `0x05` la comanda de
+citire `0xA1`. Patch-ul preia perechile timp/cod direct din instanța
+`JkBmsBle` și verifică MAC-ul înainte de solicitare. Păstrează cel mult 50
+de intrări per cadru, ignoră pozițiile zero-zero și acceptă un eveniment
+`Boot` la secunda zero. Contorul raportat poate depăși intrările disponibile.
+Componenta folosește aceeași comandă de citire ca butoanele
+`bms1_logbook` și `bms2_logbook`, care rămân disponibile. Solicitarea
+automată așteaptă cel mult 8 s pentru fiecare baterie, în ordine, și
+sare peste o instanță deconectată sau cu o comandă în curs.
+[Licența componentei](../firmware/hub-energy-01/LICENSE.syssi)
+
+### Instalare în ESPHome Device Builder
+
+Hardware confirmat de utilizator pentru `hub-energy-01` este
+ESP32-D0WD-V3 revizia 3.1, flash 4 MB, placă generică ESP32 și
+ESPHome 2026.12.2 cu ESP-IDF. Imaginea OTA locală de referință
+`hub-energy-01-firmware.ota.bin` are 1.404.960 octeți și antet ESP32,
+4 MB, DIO la 40 MHz, revizii acceptate 0.0–3.99. Configurația YAML
+și tabela de partiții a dispozitivului se verifică separat.
+
+1. Salvează o copie privată a configurației originale
+   `/config/esphome/hub-energy-01.yaml`, a fișierelor incluse și a
+   imaginii de recuperare. În Device Builder folosește **Edit** pe
+   dispozitivul existent. Dacă Editorul folosește alt nume de fișier,
+   păstrează acel fișier original.
+2. Extrage [`hub-energy-01-device-builder.zip`](../firmware/hub-energy-01/hub-energy-01-device-builder.zip)
+   direct în directorul `/config/esphome/` din Device Builder. Arhiva
+   adaugă numai directorul `hub-energy-01-system-log/`. Directorul
+   `/config/esphome/` este cel care conține YAML-ul existent, indiferent
+   de calea sub care îl afișează editorul de fișiere. Verifică
+   `sha256sum -c SHA256SUMS` din subdirectorul extras.
+   [Directorul de configurare în Device Builder](https://esphome.io/install/getting-started/)
+3. Integrează fragmentul de mai jos în cheile de nivel superior deja
+   existente. Din configurația butonului `bms1_logbook` preia valoarea
+   exactă a `jk_bms_ble_id` pentru `hub_log_bms1`. Repetă pentru
+   `bms2_logbook` și `hub_log_bms2`. Verifică asocierea cu MAC-urile
+   din secțiunea 1. Pentru URL folosește valoarea sau substituția din
+   cererea de telemetrie existentă. Pentru token preia aceeași referință
+   `!secret` din headerul `x-bms-token`. Numele din exemplu sunt câmpuri
+   de completat. `secrets.yaml` rămâne în directorul original.
+4. În `external_components`, înlocuiește intrarea veche dacă furnizează
+   numai `jk_bms_ble`. Dacă sursa furnizează și alte componente, păstrează
+   configurația lor. Poți elimina `jk_bms_ble` din lista explicită a sursei
+   vechi. Când sursa veche folosește `all`, pune intrarea locală la finalul
+   listei, unde ESPHome 2026.12.2 îi acordă prioritate. Sursa locală încarcă
+   strict componenta `jk_bms_ble`, cu revizia fixată în director și în
+   manifest. Nu adăuga opțiunea `time_id` la instanțele BMS. Dacă opțiunea
+   există deja, compară comportamentul sursei instalate cu cel al sursei
+   propuse înainte de aprobare, deoarece upstream poate scrie ceasul BMS.
+   [Surse locale pentru componente externe](https://esphome.io/components/external_components/)
+
+După extragere, directorul pachetului trebuie să fie lângă YAML-ul existent.
+
+```text
+/config/esphome/
+├── hub-energy-01.yaml
+└── hub-energy-01-system-log/
+    ├── system-log.yaml
+    ├── SHA256SUMS
+    ├── UPSTREAM_REVISION
+    └── syssi-jk-bms-aeb83c249c54bd10434fc01a78d9753d385c9d04/
+        ├── LICENSE
+        └── components/
+            └── jk_bms_ble/
+```
+
+```yaml
+packages:
+  hub_system_log: !include hub-energy-01-system-log/system-log.yaml
+
+substitutions:
+  hub_log_bms1: ID_EXISTENT_DIN_BMS1_LOGBOOK
+  hub_log_bms2: ID_EXISTENT_DIN_BMS2_LOGBOOK
+  hub_log_url: https://PROJECT_REF.supabase.co/functions/v1/bms-update
+  hub_log_token: !secret NUME_SECRET_EXISTENT
+
+external_components:
+  - source:
+      type: local
+      path: hub-energy-01-system-log/syssi-jk-bms-aeb83c249c54bd10434fc01a78d9753d385c9d04/components
+    components: [jk_bms_ble]
+```
+
+Păstrează blocurile `esp32`, `wifi`, `api`, `ota`, BLE, senzorii,
+diagnosticul ESP32, `http_request` și acțiunile de telemetrie existente.
+Profilul de referință pentru build este `board: esp32dev` cu ESP-IDF,
+`flash_size: 4MB`, `flash_mode: dio` și `flash_frequency: 40MHz`. Pentru
+YAML-ul real, verifică valorile efective fără să înlocuiești profilul
+funcțional. Pachetul refolosește clientul HTTPS existent și adaugă
+o cerere de jurnal cu timeout de 10 s, la interval de 120 s. Dacă
+configurația reală declară mai mulți clienți `http_request`, setează
+`http_request_id` în acțiunea `http_request.post` din `system-log.yaml`
+la ID-ul clientului utilizat pentru telemetrie. Verifică TLS și că URL-ul
+răspunde direct. Contractul de import este în
+[03 Supabase](03_SUPABASE.md#system-log).
+
+În Device Builder, rulează **⋮ → Validate**, apoi compilează configurația
+fuzionată cu `esphome compile /config/esphome/hub-energy-01.yaml` din
+mediul ESPHome 2026.12.2. Comanda compilează local, fără încărcare pe
+dispozitiv. Verifică dimensiunea imaginii `firmware.ota.bin` în raport cu
+slotul OTA al configurației instalate, în special dacă YAML-ul folosește
+`partitions` sau un fișier CSV propriu. Păstrează imaginea generată în
+spațiu privat, fiindcă include configurația de conectare.
+[Comanda ESPHome compile](https://esphome.io/guides/cli/#compile-command)
+
+Arhiva de surse se poate reconstrui cu
+[`build-device-builder-bundle.py`](../firmware/hub-energy-01/build-device-builder-bundle.py)
+și o clonă locală syssi care conține commitul fixat. Scriptul extrage
+fișierele din commit, verifică patch-ul, îl aplică în director temporar și
+generează manifestul. Arhiva distribuie doar sursele pachetului,
+licența și fișierele de verificare a integrității.
+
+### Activare după aprobare
+
+Migrația, publicarea funcției, instalarea OTA și verificarea backendului
+au fost efectuate în producție la 29.12.2026. Publicarea dashboardului și
+verificarea cu o sesiune HUB reală sunt următoarea etapă.
+
+1. Salvează și verifică posibilitatea de restaurare a configurației și
+   imaginii ESPHome, a sursei Edge v9 și a frontendului publicat. Obține
+   și compară YAML-ul, revizia BLE și profilul real de placă, apoi compilează
+   configurația fuzionată cu ESPHome 2026.12.2 înainte de flash.
+2. Aplică individual migrația [System Log](../supabase/migrations/20261229091105_bms_system_log.sql)
+   și confirmă existența jobului `hub-bms-log-retention` și granturile RPC.
+   Istoricul migrărilor cu alte funcții din producție diferă de checkout.
+3. Publică numai [`bms-update`](../supabase/functions/bms-update/index.ts)
+   cu `verify_jwt=false` și păstrează credențialele existente. Confirmă
+   două cicluri de telemetrie cu firmware-ul vechi înainte de flash.
+4. Instalează firmware-ul aprobat și observă cel puțin două cicluri.
+   Verifică avansul `updated_at` pentru ambele baterii și ESP32,
+   atribuirile potrivite, avansul `last_synced_at` fără reimport și logurile
+   funcției. Confirmă din citiri normale fluxul existent de alerte, fără a
+   forța pragurile sau protecțiile BMS. Publică dashboardul aprobat și
+   verifică jurnalul dintr-o sesiune HUB reală pe desktop și pe mobil.
+
+### Revenire după aprobare
+
+Restaurează firmware-ul și configurația validate anterior, precum și
+frontendul publicat anterior. Republică sursa Edge v9 din
+`git show ce08733:supabase/functions/bms-update/index.ts`, cu
+`verify_jwt=false`. Sursa a fost comparată cu producția în citire la
+29.12.2026 și era identică. Confirmă din nou două cicluri de telemetrie.
+Poți păstra tabelele și jobul de curățare instalate pentru a conserva
+deduplicarea. Eliminarea completă, inclusiv a amprentelor, folosește
+[rollback-ul SQL](../supabase/rollback/20261229091105_bms_system_log.rollback.sql)
+doar după backup verificat, inventar și aprobare separată. Restaurarea
+registrului de amprente este necesară pentru a preveni reimportul
+istoricului la o eventuală reactivare.
+
+### Verificare și limite
+
+- **Timeout HTTPS rezolvat la 29.12.2026.** La 11:32:42 UTC ESPHome a
+  raportat `ESP_ERR_TIMEOUT` la POST-ul de jurnal cu limita de 4 s.
+  În acea fereastră, telemetria obișnuită a primit HTTP 200, iar logurile
+  Supabase nu au înregistrat o cerere de jurnal sau un apel de import.
+  Timeoutul acțiunii `http_request.post` din pachetul System Log a fost
+  crescut la 10 s, valoarea folosită de telemetrie. După OTA-ul raportat
+  de utilizator, jurnalul a fost recepționat în producție.
+- **Producție după OTA — PASS.** La 11:46:08 UTC, `bms-update` v10 a
+  importat câte 50 de evenimente distincte pentru `15sep2026` și `csn1`.
+  La 11:48:08 UTC, `last_synced_at` a avansat pentru ambele baterii,
+  cu aceleași 100 de ID-uri și aceleași timestampuri de primă observare.
+  Telemetria completă pentru ambele BMS-uri online și diagnosticul ESP32
+  s-au actualizat la 11:47:38 și 11:49:38 UTC. Toate cele patru POST-uri
+  au răspuns HTTP 200. În fereastra verificată, logurile v10 nu au
+  înregistrat avertismente sau erori. Verificarea a folosit doar citiri.
+- **Build de compatibilitate pentru 4 MB.** Arhiva a fost extrasă și
+  verificată prin manifest. Sursele JK folosite de build coincid cu
+  fișierele din arhivă. ESPHome 2026.12.2 și ESP-IDF 6.1.1 au compilat
+  profilul `esp32dev` cu Wi-Fi, API criptat, OTA, două BMS-uri JK02_32S,
+  senzori de baterie, diagnostic ESP32 și HTTPS de probă. Imaginea OTA
+  are **1.328.944 octeți**, adică **72,4%** dintr-un slot de **1.835.008
+  octeți**, cu **506.064 octeți** disponibili. Tabela de probă are două
+  astfel de sloturi. `esptool image-info` a validat imaginea și a confirmat
+  ESP32, flash 4 MB, DIO la 40 MHz și reviziile acceptate 0.0–3.99,
+  inclusiv 3.1. Pentru imaginea finală, compilarea și verificarea slotului
+  se repetă cu YAML-ul original și partițiile existente.
+- **Firmware candidat.** Compilat cu ESPHome 2026.12.2 și ESP-IDF 6.1.1 pe o
+  configurație de probă `esp32dev`, cu două instanțe JK02_32S, butoanele de
+  citire, Wi-Fi și HTTPS. Testul C++ a folosit decodorul patch-uit, cadrul
+  capturat upstream și cadre de test cu valorile raportate de utilizator,
+  37 și 50 de intrări, contoare 7418 și 103, inversare de MAC, timeout și
+  cadre goale sau incomplete.
+- **Bază și frontend local.** Teste în PostgreSQL încorporat cu jobul
+  `pg_cron` simulat și comanda de curățare executată, Edge cu transport
+  simulat și Chrome cu date simulate. Acoperă importuri repetate,
+  expirare, timestampuri resetate, loturi invalide, citiri lipsă,
+  paginare, layout și regresiile de telemetrie și alerte Telegram
+  pentru SOC și generator.
+- **Limite de protocol.** Un cadru oferă cel mult 50 de poziții, iar
+  istoricul complet al BMS poate fi mai lung. Protocolul inspectat nu
+  oferă un ID de eveniment stabil sau un ID de cerere. Un răspuns
+  manual întârziat al aceleiași instanțe poate fi acceptat în fereastra
+  unei citiri automate. Evenimentele cu timp și cod identice pe același
+  BMS sunt tratate ca unul singur, inclusiv după resetarea timpului.
+  După înlocuirea fizică a unui BMS, reverifică asocierea MAC–ID și
+  decide explicit dacă păstrezi identitatea logică anterioară.
+- **NEEDS_REVIEW.** Verificarea interfeței publicate, pe desktop și pe mobil,
+  cu o sesiune HUB reală. Verificarea producției a acoperit traseul de la
+  ESP32 până la Supabase. Testele browserului au folosit date simulate.

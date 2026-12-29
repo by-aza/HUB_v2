@@ -423,6 +423,17 @@
         overflow: hidden;
       }
 
+      /* Jurnalul lărgește dialogul și derulează independent fiecare baterie. */
+      #batteryDetails[data-logbook] { max-width: 56rem; }
+      #batteryLogView[hidden], #batteryDetailView[hidden] { display: none; }
+      .battery-log-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); height: min(60dvh, 34rem); }
+      .battery-log-selector { display: none; }
+      @media (max-width: 639px) {
+        .battery-log-panels { grid-template-columns: minmax(0, 1fr); }
+        .battery-log-panels > :not([data-selected]) { display: none; }
+        .battery-log-selector { display: block; }
+      }
+
       /* Shimmer sweep on hover */
       @keyframes shimmer-sweep {
         0% {
@@ -2118,6 +2129,9 @@
     <div class="flex max-h-[calc(100dvh-2rem-2px)] flex-col p-4 sm:p-6">
       <div class="mb-4 flex shrink-0 items-center justify-between gap-3">
         <h2 id="batteryDetailsTitle" class="text-xl font-bold tracking-tight">Baterii service</h2>
+        <!-- Comută între telemetrie și jurnal în același dialog. -->
+        <button id="batteryLogToggle" type="button" aria-controls="batteryLogView"
+          class="ml-auto shrink-0 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-accent">System Log</button>
         <form method="dialog">
           <button type="submit" autofocus aria-label="Închide detaliile bateriilor"
             class="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
@@ -2125,7 +2139,7 @@
           </button>
         </form>
       </div>
-      <div class="min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
+      <div id="batteryDetailView" class="min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
         <p id="batteryRefreshError" role="status" hidden class="mb-3 text-sm text-warning">Actualizarea datelor a eșuat.</p>
         <!-- Rând compact diagnostic ESP32 (tabelul 'esp32_status'); 2 coloane pe mobil, un rând de la 640px -->
         <div id="espStatus" class="mb-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl border border-border bg-background/60 p-3 text-xs sm:flex sm:flex-wrap sm:items-center sm:gap-x-5">
@@ -2153,6 +2167,17 @@
         </div>
         <p id="batteryCombinedPower" hidden class="mb-3 text-sm font-semibold text-primary"></p>
         <div id="batteryReadings" class="grid gap-3 sm:grid-cols-2"></div>
+      </div>
+      <!-- Selectorul mobil și panourile jurnalelor, cu derulare verticală separată. -->
+      <div id="batteryLogView" hidden class="flex min-h-0 flex-col gap-3">
+        <label class="battery-log-selector shrink-0 text-xs text-muted-foreground" for="batteryLogSelector">
+          Baterie
+          <select id="batteryLogSelector" class="mt-1 w-full rounded-lg border border-border bg-background px-2 py-1.5 text-sm text-foreground">
+            <option value="1">15sep2026</option>
+            <option value="2">csn1</option>
+          </select>
+        </label>
+        <div id="batteryLogPanels" class="battery-log-panels grid min-h-0 gap-3"></div>
       </div>
     </div>
   </dialog>
@@ -2270,6 +2295,7 @@
           combinedPower.textContent = combinedPower.hidden ? "" :
             `Putere netă totală: ${measure(powers[0] + powers[1], "kW", 0.001, powerFormat)}`;
           refreshError.hidden = !failed;
+          if (modal.hasAttribute("data-logbook")) renderLogbookStatus();
         }
 
         /* Expiră nivelurile la pragul de 5 minute, inclusiv între două cereri. */
@@ -2383,6 +2409,260 @@
       }
       renderEsp();
       if (window.lucide) lucide.createIcons();
+
+      /* Jurnalul JK păstrează timpul BMS în formatul original și afișează codul brut. */
+      /* Descrierile provin din tabelul decodorului syssi/esphome-jk-bms. */
+      const logDescriptions = {
+        0x01: "Boot",
+        0x02: "Shutdown",
+        0x03: "APP close charge",
+        0x04: "APP open charge",
+        0x05: "APP close discharge",
+        0x06: "APP open discharge",
+        0x07: "Remote close charge",
+        0x08: "Remote open charge",
+        0x09: "Remote close discharge",
+        0x0A: "Remote open discharge",
+        0x0B: "MOS over temperature protection",
+        0x0C: "MOS over-temperature protection is released",
+        0x0D: "Abnormal current sensor",
+        0x0E: "Abnormal release of current sensor",
+        0x0F: "Abnormal coprocessor communication",
+        0x10: "Abnormal cancellation of coprocessor communication",
+        0x11: "Cell overcharge protection",
+        0x12: "Cell overcharge protection is released",
+        0x13: "Battery overcharge protection",
+        0x14: "Battery overcharge protection is released",
+        0x15: "Charge overcurrent protection",
+        0x16: "Charge overcurrent protection is released",
+        0x17: "Charge short circuit protection",
+        0x18: "Charge short circuit protection is released",
+        0x19: "Charge over temperature protection",
+        0x1A: "Charge over temperature protection is released",
+        0x1B: "Charge low temperature protection",
+        0x1C: "Charge low temperature protection is released",
+        0x1D: "Cell undervoltage protection",
+        0x1E: "Cell undervoltage protection is released",
+        0x1F: "Battery undervoltage protection",
+        0x20: "Battery undervoltage protection is released",
+        0x21: "Discharge overcurrent protection",
+        0x22: "Discharge overcurrent protection is released",
+        0x23: "Discharge short circuit protection",
+        0x24: "Discharge short circuit protection released",
+        0x25: "Discharge over temperature protection",
+        0x26: "Discharge over-temperature protection is released",
+        0x27: "Reset Watch-Dog",
+        0x28: "Discharge level 2 short circuit protection",
+        0x29: "Manually enable the emergency mode",
+        0x2A: "Manually turn off the emergency mode",
+        0x2B: "Turn off the emergency mode automatically",
+        0x2C: "APP to turn it off",
+        0x2D: "Button to turn it off",
+        0x2E: "Discharge On Failed",
+        0x2F: "RS485 power off",
+        0x30: "CAN charge off",
+        0x31: "CAN charge on",
+        0x32: "CAN discharge off",
+        0x33: "CAN discharge on",
+        0x34: "RS485 charge off",
+        0x35: "RS485 charge on",
+        0x36: "RS485 discharge off",
+        0x37: "RS485 discharge on",
+        0x38: "Enter sleep",
+        0x39: "Charge MOS abnormal",
+        0x3A: "Discharge MOS abnormal",
+        0x3B: "Time calibration",
+        0x3C: "Cells Count Incorrect",
+        0x3D: "Button Emergency On",
+        0x3E: "Button Emergency Off",
+        0x3F: "Button Forced Heating",
+        0x40: "Discharge OCP II",
+        0x41: "Discharge OCP III",
+        0x42: "SCP Release Failed",
+        0x43: "Factory setting LION",
+        0x44: "Factory setting LFP",
+        0x45: "Factory setting LTO",
+        0x46: "Remote Emergency On",
+        0x47: "Remote Emergency Off",
+        0x48: "Discharge under temperature protection",
+        0x49: "Discharge under temperature protection Release",
+      };
+      const logView = document.getElementById("batteryLogView");
+      const logToggle = document.getElementById("batteryLogToggle");
+      const logSelector = document.getElementById("batteryLogSelector");
+      const logPanels = document.getElementById("batteryLogPanels");
+      const logPageSize = 100;
+      const logRetentionMs = 7 * 24 * 60 * 60 * 1000;
+      let logTimer;
+      let logStaleTimer;
+      const logStates = batteries.map(({ id, name }) => {
+        logPanels.insertAdjacentHTML("beforeend", `
+          <section aria-labelledby="batteryLogTitle${id}" class="flex min-h-0 min-w-0 flex-col rounded-xl border border-border bg-background/60 p-3">
+            <h3 id="batteryLogTitle${id}" class="font-semibold">${name}</h3>
+            <p data-sync class="text-xs text-muted-foreground"></p>
+            <p data-status role="status" class="mb-2 mt-1 text-xs text-warning"></p>
+            <ol data-events aria-label="Evenimente ${name}" tabindex="0"
+              class="custom-scrollbar min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain"></ol>
+            <div class="mt-2 flex shrink-0 justify-between gap-2 text-xs">
+              <button type="button" data-prev class="text-primary disabled:text-muted-foreground">Mai noi</button>
+              <button type="button" data-next class="text-primary disabled:text-muted-foreground">Mai vechi</button>
+            </div>
+          </section>`);
+        const panel = logPanels.lastElementChild;
+        const state = {
+          id, name, panel, page: 0, data: null, request: null, failed: false,
+          sync: panel.querySelector("[data-sync]"), status: panel.querySelector("[data-status]"),
+          list: panel.querySelector("[data-events]"),
+          prev: panel.querySelector("[data-prev]"), next: panel.querySelector("[data-next]"),
+        };
+        state.prev.addEventListener("click", () => void refreshLogbook(state, state.page - 1));
+        state.next.addEventListener("click", () => void refreshLogbook(state, state.page + 1));
+        return state;
+      });
+
+      function formatLogTimestamp(seconds) {
+        const pad = value => String(value).padStart(2, "0");
+        return `${Math.floor(seconds / 86400)}D${pad(Math.floor(seconds / 3600) % 24)}H${pad(Math.floor(seconds / 60) % 60)}M${pad(seconds % 60)}S`;
+      }
+
+      function renderLogbookStatus() {
+        clearTimeout(logStaleTimer);
+        const now = Date.now();
+        const expiries = [];
+        for (const state of logStates) {
+          const syncedAt = Date.parse(state.data?.last_synced_at);
+          const battery = batteryState(state, now);
+          const messages = [];
+          state.sync.textContent = Number.isFinite(syncedAt)
+            ? `Ultima sincronizare: ${dateFormat.format(syncedAt)}` : "Ultima sincronizare: —";
+          if (battery.row?.online === false) messages.push("BMS offline");
+          else if (battery.row && !battery.available) messages.push("Telemetrie expirată");
+          if (state.failed) messages.push("Citirea jurnalului a eșuat");
+          if (!Number.isFinite(syncedAt)) {
+            if (state.data) messages.push("Jurnal nesincronizat");
+            else if (!state.failed) messages.push("Se încarcă jurnalul…");
+          } else if (now - syncedAt > staleMs) messages.push("Jurnal expirat");
+          else expiries.push(syncedAt + staleMs + 1);
+          if (state.data && Number.isFinite(syncedAt) && !state.data.events.length) {
+            messages.push(state.page ? "Pagina nu mai conține evenimente" : "Jurnal gol în ultimele 7 zile");
+          }
+          const status = messages.join(" · ");
+          if (state.status.textContent !== status) state.status.textContent = status;
+        }
+        if (expiries.length && modal.open && !logView.hidden && !document.hidden) {
+          logStaleTimer = setTimeout(renderLogbookStatus, Math.max(0, Math.min(...expiries) - now));
+        }
+      }
+
+      /* O intrare per timestamp/cod. Numărul include toate aparițiile distincte din retenție. */
+      function renderLogEntries(state, pageChanged) {
+        const scroll = state.list.scrollTop;
+        const cutoff = Date.now() - logRetentionMs;
+        state.list.replaceChildren(...(state.data?.events ?? [])
+          .filter(event => Date.parse(event.first_observed_at) > cutoff)
+          .map(({ elapsed_seconds, event_code: code, occurrences }) => {
+            const cellCharge = code >= 0x64 && code <= 0x83;
+            const cellDischarge = code >= 0xC8 && code <= 0xE7;
+            const release = code === 0x0C || code === 0x49 || (code >= 0x12 && code <= 0x26 && code % 2 === 0);
+            const protection = cellCharge || cellDischarge || [0x0B, 0x28, 0x40, 0x41, 0x48].includes(code) ||
+              (code >= 0x11 && code <= 0x25 && code % 2 === 1);
+            const description = cellCharge || cellDischarge
+              ? `Cell ${String(code - (cellCharge ? 0x64 : 0xC8) + 1).padStart(2, "0")} over ${cellCharge ? "charge" : "discharge"} protection`
+              : logDescriptions[code] ?? "Eveniment necunoscut";
+            const hex = `0x${code.toString(16).toUpperCase().padStart(2, "0")}`;
+            const item = document.createElement("li");
+            item.className = "py-2 text-xs";
+            const label = document.createElement("p");
+            label.className = "font-medium";
+            label.textContent = `${description} (${hex})`;
+            const details = document.createElement("p");
+            details.className = "mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-muted-foreground";
+            const timestamp = document.createElement("span");
+            timestamp.className = "tabular-nums";
+            timestamp.textContent = formatLogTimestamp(elapsed_seconds);
+            const kind = document.createElement("span");
+            kind.className = release ? "text-success" : protection ? "text-destructive" : "";
+            kind.textContent = release ? "Eliberare" : protection ? "Protecție" : "Eveniment";
+            const count = document.createElement("span");
+            count.textContent = `×${occurrences}`;
+            count.title = "Apariții distincte ale codului în ultimele 7 zile";
+            details.append(timestamp, kind, count);
+            item.append(label, details);
+            return item;
+          }));
+        state.list.scrollTop = pageChanged ? 0 : scroll;
+        state.prev.disabled = state.page === 0;
+        state.next.disabled = !state.data?.has_more;
+      }
+
+      /* Citiri independente, o singură cerere per panou, anulată când jurnalul se ascunde. */
+      async function refreshLogbook(state, page = state.page) {
+        if (!active || !modal.open || logView.hidden || document.hidden || state.request || page < 0) return;
+        const request = new AbortController();
+        state.request = request;
+        try {
+          const { data, error } = await supabaseClient.rpc("bms_read_logbook", {
+            p_battery_id: state.id, p_offset: page * logPageSize,
+          }).abortSignal(request.signal);
+          if (error || !Array.isArray(data?.events)) throw error ?? new Error("logbook");
+          if (request.signal.aborted) return;
+          const pageChanged = page !== state.page;
+          state.data = data;
+          state.page = page;
+          state.failed = false;
+          renderLogEntries(state, pageChanged);
+        } catch {
+          if (!request.signal.aborted) state.failed = true;
+        } finally {
+          if (state.request === request) {
+            state.request = null;
+            renderLogbookStatus();
+          }
+        }
+      }
+
+      function syncLogPolling() {
+        clearInterval(logTimer);
+        clearTimeout(logStaleTimer);
+        if (!active || !modal.open || logView.hidden || document.hidden) {
+          for (const state of logStates) {
+            state.request?.abort();
+            state.request = null;
+          }
+          return;
+        }
+        renderLogbookStatus();
+        const refreshPanels = () => logStates.forEach(state => void refreshLogbook(state));
+        refreshPanels();
+        logTimer = setInterval(refreshPanels, refreshMs);
+      }
+
+      function showLogbook(show) {
+        modal.toggleAttribute("data-logbook", show);
+        document.getElementById("batteryDetailView").hidden = show;
+        logView.hidden = !show;
+        logToggle.textContent = show ? "Înapoi" : "System Log";
+        syncLogPolling();
+      }
+
+      logToggle.addEventListener("click", () => showLogbook(logView.hidden));
+      logSelector.addEventListener("change", () => {
+        for (const state of logStates) state.panel.toggleAttribute("data-selected", state.id === Number(logSelector.value));
+      });
+      logSelector.dispatchEvent(new Event("change"));
+      for (const state of logStates) renderLogEntries(state, true);
+      modal.addEventListener("close", () => showLogbook(false));
+      document.addEventListener("visibilitychange", syncLogPolling);
+      window.addEventListener("hub:before-signout", () => {
+        showLogbook(false);
+        for (const state of logStates) {
+          state.data = null;
+          state.page = 0;
+          state.failed = false;
+          renderLogEntries(state, true);
+        }
+        renderLogbookStatus();
+      });
 
       /* Butonul, Escape și clicul pe fundal folosesc dialogul nativ. */
       batteryCard.addEventListener("click", () => {

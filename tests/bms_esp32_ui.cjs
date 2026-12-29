@@ -10,7 +10,8 @@ const check = (actual, expected, label) => { assert.deepEqual(actual, expected, 
 
 function mockSdk() {
   const id = '00000000-0000-4000-8000-000000000001';
-  const fx = window.fixture = { espCalls: 0, espInFlight: 0, espMaxInFlight: 0, espDelay: 0, espError: false, espRow: null, bmsCalls: 0 };
+  const fx = window.fixture = { espCalls: 0, espInFlight: 0, espMaxInFlight: 0, espDelay: 0, espError: false, espRow: null, bmsCalls: 0,
+    bms2Offline: false, logCalls: [], logs: {} };
   const bat = (n, soc) => ({ id: n, soc, voltage: 52.1, current: 3, power: 150, temperature: 24, remaining_capacity: 80, cell_delta: 0.01, online: true, updated_at: new Date().toISOString() });
   class Query {
     constructor(t) { this.t = t; }
@@ -18,7 +19,7 @@ function mockSdk() {
     single() { this.one = true; return this; } maybeSingle() { this.one = true; return this; }
     async run() {
       if (this.t === 'auth_profiles') return { data: { nume: 'A', prenume: 'B', porecla: 'admin-test', rol_id: 1, permissions: {}, auth_roles: { numire_rol: 'Admin' } }, error: null };
-      if (this.t === 'bms_status') { fx.bmsCalls++; return { data: [bat(1, 80), bat(2, 40)], error: null }; }
+      if (this.t === 'bms_status') { fx.bmsCalls++; return { data: [bat(1, 80), { ...bat(2, 40), online: !fx.bms2Offline }], error: null }; }
       if (this.t === 'esp32_status') {
         fx.espCalls++; fx.espInFlight++; fx.espMaxInFlight = Math.max(fx.espMaxInFlight, fx.espInFlight);
         if (fx.espDelay) await new Promise(r => setTimeout(r, fx.espDelay));
@@ -33,7 +34,15 @@ function mockSdk() {
     getSession: async () => ({ data: { session: { user: { id, email: 'a@x.test' } } }, error: null }),
     getUser: async () => ({ data: { user: { id } }, error: null }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => ({}) },
-    rpc: async () => ({ data: null, error: null }),
+    rpc: (name, args) => name === 'bms_read_logbook' ? {
+      abortSignal: async () => {
+        fx.logCalls.push(args);
+        const data = fx.logs[args.p_battery_id];
+        if (!data) return { data: null, error: { message: 'denied' } };
+        const page = args.p_offset;
+        return { data: { ...data, events: data.events.slice(page, page + 100), has_more: data.events.length > page + 100 }, error: null };
+      },
+    } : Promise.resolve({ data: null, error: null }),
     channel: () => { const c = { on: () => c, subscribe: () => c, unsubscribe() {} }; return c; }, removeChannel() {} };
   window.supabase = { createClient: () => client };
 }
@@ -47,7 +56,11 @@ function mockSdk() {
       const u = new URL(route.request().url());
       if (u.hostname !== 'hub.test') {
         /* Tailwind/Lucide reale din CDN, pentru a verifica layoutul; restul extern se blochează. */
-        if (/tailwindcss|unpkg\.com\/lucide/.test(u.href)) return route.continue();
+        if (/tailwindcss|unpkg\.com\/lucide/.test(u.href)) {
+          if (!process.env.HUB_CDN_FIXTURES) return route.continue();
+          const asset = u.href.includes('tailwindcss') ? 'tailwind.js' : 'lucide.js';
+          return route.fulfill({ path: path.join(process.env.HUB_CDN_FIXTURES, asset), contentType: 'application/javascript' });
+        }
         if (u.hostname.includes('supabase')) return route.fulfill({ body: 'window.supabase=window.supabase;', contentType: 'application/javascript' });
         return route.fulfill({ body: '', contentType: u.pathname.endsWith('.css') ? 'text/css' : 'application/javascript' });
       }
@@ -143,6 +156,59 @@ function mockSdk() {
     await page.evaluate(() => { fixture.espCalls = 0; });
     await page.clock.runFor(360000);
     check(await page.evaluate(() => fixture.espCalls), 0, 'dialog închis: fără cereri');
+
+    /* Jurnale simulate, cu valorile originale și 2 pagini pentru bateria 1. */
+    await page.evaluate(() => {
+      const observed = new Date().toISOString();
+      const event = (days, hours, minutes, seconds, event_code, occurrences) => ({
+        elapsed_seconds: days * 86400 + hours * 3600 + minutes * 60 + seconds,
+        event_code, occurrences, first_observed_at: observed,
+      });
+      fixture.logs[1] = { last_synced_at: observed, events: [
+        event(172, 2, 8, 14, 0x64, 2), event(172, 2, 9, 35, 0x12, 1),
+        ...Array.from({ length: 99 }, (_, i) => event(172, 3, i % 60, i, 0xFF, 99)),
+      ] };
+      fixture.logs[2] = { last_synced_at: new Date(Date.now() - 306000).toISOString(), events: [
+        event(497, 8, 33, 58, 0x23, 1), event(497, 8, 34, 58, 0x24, 1),
+      ] };
+      fixture.bms2Offline = true;
+    });
+    await page.click('#batteryCard');
+    await page.click('#batteryLogToggle');
+    const bmsOne = page.locator('#batteryLogPanels > section').nth(0);
+    const bmsTwo = page.locator('#batteryLogPanels > section').nth(1);
+    await bmsOne.getByText('172D02H08M14S').waitFor();
+    check(await page.evaluate(() => fixture.logCalls.map(x => x.p_battery_id)), [1, 2], 'System Log: citire imediată per baterie');
+    for (const [panel, text] of [[bmsOne, 'Cell 01 over charge protection (0x64)'],
+      [bmsOne, 'Cell overcharge protection is released (0x12)'], [bmsOne, 'Eliberare'], [bmsOne, '×2'],
+      [bmsTwo, '497D08H34M58S'], [bmsTwo, 'Discharge short circuit protection (0x23)'],
+      [bmsTwo, 'Discharge short circuit protection released (0x24)'], [bmsTwo, 'BMS offline'], [bmsTwo, 'Jurnal expirat']]) {
+      check((await panel.textContent()).includes(text), true, 'System Log: ' + text);
+    }
+    check(await page.locator('#batteryDetailView').isVisible(), false, 'jurnalul înlocuiește detaliile');
+    const layout = await page.locator('#batteryLogPanels').evaluate(el => {
+      const [left, right] = Array.from(el.children, panel => panel.getBoundingClientRect());
+      const list = el.querySelector('ol');
+      list.scrollTop = 90;
+      return [left.right < right.left, list.scrollHeight > list.clientHeight, list.scrollTop > 0, el.querySelectorAll('ol')[1].scrollTop];
+    });
+    check(layout, [true, true, true, 0], 'desktop: panouri alăturate, derulare independentă');
+    await bmsOne.getByRole('button', { name: 'Mai vechi' }).click();
+    check(await bmsOne.locator('li').count(), 1, 'paginare la intrările mai vechi');
+    await page.setViewportSize({ width: 360, height: 700 });
+    await page.selectOption('#batteryLogSelector', '2');
+    check([await bmsOne.isVisible(), await bmsTwo.isVisible()], [false, true], 'mobil: selector pentru un singur panou');
+    await page.evaluate(() => { fixture.logs[2] = { last_synced_at: new Date().toISOString(), events: [] }; fixture.logCalls = []; });
+    await page.clock.runFor(120100);
+    check(await page.evaluate(() => fixture.logCalls.length), 2, 'jurnalele se actualizează la 120 de secunde');
+    check((await bmsTwo.textContent()).includes('Jurnal gol'), true, 'jurnal confirmat gol');
+    await page.evaluate(() => { delete fixture.logs[2]; });
+    await page.clock.runFor(120100);
+    check((await bmsTwo.textContent()).includes('Citirea jurnalului a eșuat'), true, 'eroare de citire distinctă de jurnal gol');
+    await page.click('#batteryLogToggle');
+    check([await page.locator('#batteryDetailView').isVisible(), await page.locator('#batteryLogView').isVisible()], [true, false], 'Înapoi restabilește detaliile');
+    await page.clock.runFor(120100);
+    check(await page.evaluate(() => fixture.logCalls.length), 4, 'polling jurnal oprit la Înapoi');
     check(errors, [], 'fără erori JavaScript în pagină');
     console.log(`\n${count} verificări trecute`);
   } finally { await browser.close(); }

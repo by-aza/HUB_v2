@@ -166,6 +166,38 @@ async function writeEspStatus(row: Record<string, unknown>, url: string, key: st
  }
 }
 
+/* Importul jurnalelor folosește același token și scrie separat pentru fiecare BMS. */
+type LogbookBatch = { id?: unknown; reported_count?: unknown; entries?: unknown };
+async function importLogbooks(batches: (LogbookBatch | null)[], url: string, key: string) {
+ const ids = batches.map(batch => batch?.id);
+ if (batches.length < 1 || batches.length > 2 || new Set(ids).size !== ids.length ||
+     ids.some(id => id !== 1 && id !== 2)) {
+  return Response.json({ error: "logbook ids" }, { status: 400 });
+ }
+ const results = await Promise.all(batches.map(async batch => {
+  const { id, reported_count, entries } = batch ?? {};
+  if (typeof reported_count !== "number" || !Number.isInteger(reported_count) ||
+      reported_count < 0 || reported_count > 0xFFFFFFFF ||
+      !Array.isArray(entries) || entries.length > 50) return false;
+  try {
+   const response = await fetch(url + "/rest/v1/rpc/bms_import_logbook", {
+    method: "POST",
+    headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_battery_id: id, p_reported_count: reported_count, p_entries: entries }),
+    signal: AbortSignal.timeout(5_000),
+   });
+   if (response.ok) return true;
+   console.warn("bms-update: logbook import failed", { batteryId: id, status: response.status });
+  } catch {
+   console.warn("bms-update: logbook import failed", { batteryId: id });
+  }
+  return false;
+ }));
+ const synced = ids.filter((_, index) => results[index]);
+ return Response.json({ ok: synced.length === ids.length, synced },
+   { status: synced.length === ids.length ? 200 : 502 });
+}
+
 Deno.serve(async (req) => {
  /* Autentifică dispozitivul cu același token și păstrează răspunsurile existente. */
  const reply = (status: number, body: object) => Response.json(body, {status});
@@ -183,6 +215,13 @@ Deno.serve(async (req) => {
  const raw=await req.text();
  if(raw.length>4096) return reply(413,{error:"payload"});
  const data=JSON.parse(raw);
+ /* Cererea separată de jurnal păstrează corpul original de telemetrie și intervalul său. */
+ if (Array.isArray(data?.logbooks)) {
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const url = Deno.env.get("SUPABASE_URL");
+  if (!key || !url) return reply(503, { error: "database configuration" });
+  return await importLogbooks(data.logbooks, url, key);
+ }
  if(!Array.isArray(data)||data.length!==2||!data.every(x=>x && typeof x==="object")||!data.some(x=>x.id===1)||!data.some(x=>x.id===2)) return reply(400,{error:"battery ids"});
  const fields=["soc","voltage","current","power","temperature","remaining_capacity","cell_delta"];
  const now=new Date().toISOString();
