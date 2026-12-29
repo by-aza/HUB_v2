@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
-  <link rel="stylesheet" href="../../css/evidenta_piese.css?v=20261214-loading">
+  <link rel="stylesheet" href="../../css/evidenta_piese.css?v=invoice-ai-5">
   <!-- notificările atelierului (clopoțelul comun) -->
   <link rel="stylesheet" href="/css/hub-notificari.css?v=20261214-bell">
   <script src="/js/hub-notificari.js?v=20261214-bell"></script>
@@ -205,16 +205,68 @@
           <span class="ep-eyebrow">Factură nouă · HUB</span>
           <h2 id="invoiceModalTitle">Adaugă factură furnizor</h2>
         </div>
-        <button type="button" class="ep-icon-button" id="invoiceModalClose" aria-label="Închide formularul de factură">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-            <path d="m6 6 12 12M18 6 6 18"></path>
-          </svg>
-        </button>
+        <!-- Acțiunile din antetul facturii, cu import AI disponibil doar la creare. -->
+        <div class="ep-invoice-head-actions">
+          <button type="button" class="ep-button ep-button-ghost ep-invoice-ai-toggle" id="invoiceAiToggle"
+            aria-expanded="false" aria-controls="invoiceAiPanel">✨ Citește cu AI</button>
+          <button type="button" class="ep-icon-button" id="invoiceModalClose" aria-label="Închide formularul de factură">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"></path>
+            </svg>
+          </button>
+        </div>
       </header>
 
       <form class="ep-invoice-form" id="invoiceForm" novalidate>
         <div class="ep-modal-body ep-invoice-body" id="invoiceBody">
           <div class="ep-form-alert" id="invoiceFormError" role="alert" tabindex="-1" hidden></div>
+
+          <!-- Import de imagine în memorie și atribuiri opționale pe poziție. -->
+          <section class="ep-invoice-ai-panel" id="invoiceAiPanel" aria-labelledby="invoiceAiTitle" hidden>
+            <header class="ep-invoice-ai-header">
+              <div>
+                <h3 id="invoiceAiTitle">✨ Import factură cu AI</h3>
+                <p>Verifică datele extrase înainte de salvare.</p>
+              </div>
+              <button type="button" class="ep-button ep-button-ghost" id="invoiceAiAddVehicle">+ Adaugă mașina</button>
+            </header>
+            <div class="ep-invoice-ai-body">
+              <!-- Selectorul de imagini rămâne în stânga atribuirilor. -->
+              <div class="ep-invoice-ai-drop" id="invoiceAiDrop">
+                <input type="file" id="invoiceAiImage" accept="image/jpeg,image/png" hidden>
+                <button type="button" class="ep-button ep-button-ghost" id="invoiceAiChoose"
+                  aria-labelledby="invoiceAiChooseLabel" aria-describedby="invoiceAiFile">
+                  <span id="invoiceAiChooseLabel">Alege imagine</span>
+                  <span class="ep-invoice-ai-file" id="invoiceAiFile" aria-live="polite">Trage sau lipește o imagine JPEG/PNG de maximum 3,75 MB.</span>
+                </button>
+              </div>
+              <!-- Grila de atribuiri ocupă spațiu doar când există mașini. -->
+              <div class="ep-invoice-ai-assignments">
+                <div class="ep-invoice-ai-vehicles" id="invoiceAiVehicles"></div>
+              </div>
+            </div>
+            <template id="invoiceAiVehicleTemplate">
+              <div class="ep-field ep-invoice-ai-vehicle">
+                <input type="text" data-ai-vehicle-plate autocomplete="off" placeholder="Nr. înmatriculare" aria-label="Număr de înmatriculare">
+                <input type="text" data-ai-vehicle-positions autocomplete="off" placeholder="1,3,4" aria-label="Poziții pe factură">
+                <button type="button" class="ep-line-remove" data-ai-remove-vehicle aria-label="Elimină mașina" title="Elimină mașina">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/>
+                  </svg>
+                </button>
+              </div>
+            </template>
+            <!-- Înmatricularea implicită și acțiunea de citire împart același rând. -->
+            <div class="ep-invoice-ai-actions">
+              <label class="ep-field" for="invoiceAiPlate">
+                <span>Înmatriculare implicită</span>
+                <input type="text" id="invoiceAiPlate" autocomplete="off" placeholder="CT11AAA">
+              </label>
+              <button type="button" class="ep-button ep-button-primary" id="invoiceAiRead" disabled>Citește și completează</button>
+            </div>
+            <p class="ep-invoice-ai-status" id="invoiceAiStatus" role="status"></p>
+          </section>
+          <p class="ep-invoice-ai-review" id="invoiceAiReview" role="status" hidden></p>
 
           <div class="ep-invoice-meta">
             <label class="ep-field ep-field-supplier" for="invoiceSupplier">
@@ -682,7 +734,7 @@
   <script src="../../js/config.js"></script>
   <!-- Istoricul HUB încarcă metadatele reale ale autorilor și acțiunilor. -->
   <script src="../../js/evidenta_piese_api.js?v=20261214-one-check"></script>
-  <script src="../../js/evidenta_piese.js?v=20261214-loading"></script>
+  <script src="../../js/evidenta_piese.js?v=invoice-ai-4"></script>
   <script>
     /* clopoțelul comun; o eroare aici nu afectează pagina */
     window.HubNotificari?.mount({ client: supabaseClient, button: document.getElementById('btn-notificari') })
