@@ -1191,6 +1191,12 @@ body.ep-drawer-open { overflow: hidden; }
 }
 .ep-invoice-ai-panel .ep-field input { min-width: 0; min-height: 29px; padding-inline: 5px; }
 
+/* Mesaj ajutător: două rânduri centrate în spațiul liber de lângă imagine. */
+.ep-invoice-ai-panel .ep-invoice-ai-help { flex: 1; align-self: center; color: var(--ep-ai-text); font-size: 13px; line-height: 1.45; text-align: center; }
+.ep-invoice-ai-help span { display: block; }
+/* Ascunde mesajul când câmpurile de atribuire ocupă spațiul. */
+.ep-invoice-ai-body:has(.ep-invoice-ai-vehicle) .ep-invoice-ai-help { display: none; }
+
 /* Accente mov pentru acțiunile de import și focusul câmpurilor. */
 .ep-invoice-ai-panel .ep-button { min-height: 29px; padding-inline: 7px; border-color: var(--ep-ai-border); color: var(--ep-ai-text); font-size: 12px; }
 .ep-invoice-ai-panel .ep-button-primary { background: #563b80; border-color: #8969bb; color: #fff; }
@@ -1536,6 +1542,8 @@ body.ep-drawer-open { overflow: hidden; }
   /* Pe ecrane înguste, grila de mașini coboară sub selectorul de imagine. */
   .ep-invoice-ai-body { flex-direction: column; }
   .ep-invoice-ai-assignments { width: 100%; }
+  /* Pe mobil, mesajul ocupă toată lățimea sub selector. */
+  .ep-invoice-ai-panel .ep-invoice-ai-help { align-self: stretch; }
 }
 
 /* Mișcare redusă: păstrează stările, elimină tranzițiile decorative */

@@ -97,6 +97,52 @@ Pragurile operaționale de **15 și 30 de minute** au fost restabilite și
 confirmate prin citire read-only în Supabase Production. Vezi
 [validările și restanțele](08_RECOMANDARI.md#todo--validări-solicitări-dezmembrări-push-și-autentificare).
 
+## Extragere facturi cu Gemini
+
+Panoul EP trimite `POST /api/invoice-extract` către o funcție Node.js din același
+proiect Vercel. Funcția din [api/invoice-extract.mjs](../api/invoice-extract.mjs)
+primește o singură imagine JPEG/PNG în câmpul `image` din `multipart/form-data`.
+Verifică tipul și semnătura binară, limita de 3,75 MB pentru fișier și de 4 MB
+pentru întreaga cerere. Imaginea este procesată în memorie și transmisă inline
+către Gemini `generateContent`. HUB nu scrie imaginea în Storage, pe disc sau în DB.
+
+| Variabilă Vercel | Rol |
+|---|---|
+| `GEMINI_API_KEY` | Secret folosit numai pe server pentru autentificarea la Gemini. |
+| `GEMINI_MODEL` | Opțională. Modelul implicit este `gemini-3.1-flash-lite`. |
+| `SUPABASE_URL` | URL-ul proiectului Supabase care emite sesiunea HUB. |
+| `SUPABASE_ANON_KEY` | Cheia publică `anon` sau `publishable` a aceluiași proiect. |
+
+Browserul transmite tokenul sesiunii HUB ca `Authorization: Bearer …`. Funcția
+verifică utilizatorul la Supabase `/auth/v1/user` și citește
+`id, rol_id, permissions` din `auth_profiles` cu același token și cheia publică.
+Accesul cere Admin (`rol_id = 1`) sau valoarea booleană
+`permissions.evidenta_piese === true`. Cheia Gemini este trimisă doar către Google.
+
+**Contract:** succesul returnează `{ invoice: { header, supplier, lines, printedTotals, uncertainFields } }`.
+Antetul include numărul, data ISO și moneda. Furnizorul are denumire și CUI.
+Fiecare poziție include descrierea, codul piesei, cantitatea, cota TVA și
+`netUnitPriceAfterDiscount`, ca preț unitar fără TVA după discountul pe linie.
+Instrucțiunile fixe cer citirea datelor tipărite, ignorarea adnotărilor și
+`null` pentru valori absente ori ilizibile. Nu se repartizează reducerile
+globale pe poziții. Totalurile net, TVA și brut se citesc de pe factură.
+Valorile zecimale rămân șiruri pentru a păstra precizia. Funcția validează
+formatul câmpurilor, cota TVA și lista câmpurilor incerte. Respinge
+răspunsurile trunchiate sau incomplete, inclusiv când numărul pozițiilor
+returnate diferă de numărul pozițiilor identificate.
+
+**Remediere Preview:** eroarea Gemini HTTP 400 `INVALID_ARGUMENT` observată în
+Preview a fost rezolvată prin eliminarea `maxItems` din `responseJsonSchema`.
+Limita server-side `MAX_LINES = 100` rămâne activă. Proba locală cu răspunsuri
+simulate a acceptat 100 de poziții și a respins 101.
+
+**Diagnostic:** pentru un răspuns HTTP eșuat de la Gemini, jurnalul serverului
+include statusul HTTP, codul Gemini și, când e recunoscut, motivul. Mesajul
+sanitizat provine dintr-o listă de texte fixe. Logul exclude corpul brut al
+răspunsului, cheile, tokenurile, imaginile și datele facturilor. Funcția
+returnează către UI erori controlate pentru cotă, timeout și răspuns incomplet
+sau invalid. [Fluxul operatorului, probele Preview și restanțele](02_MODULE.md#citire-facturi-cu-ai).
+
 ## Dependențe locale — reconciliere statică la 03.11.2026
 
 Managerul și căutarea comună sunt încărcate din sursele `modules/manager/`, inclusiv
@@ -314,7 +360,11 @@ Acest modul nu este sincronizat cu `stoc_produse`/`stoc_miscari`; cele două sur
 
 ## 9. Publicare Vercel
 
-`vercel.json` și căile relative arată că aplicația este livrată ca site static pe `hub-v2-phi.vercel.app`. Funcțiile backend nu sunt Vercel Functions locale, ci Supabase Edge Functions. Schimbarea structurii directoarelor poate rupe linkurile relative dintre pagini.
+Inventarul istoric descrie frontendul static publicat pe `hub-v2-phi.vercel.app`
+și funcțiile backend Supabase Edge. Repository-ul include acum și funcția Node.js
+de [extragere facturi cu Gemini](#extragere-facturi-cu-gemini), confirmată în
+Preview. Schimbarea structurii directoarelor poate rupe linkurile relative
+dintre pagini.
 
 ## 10. PWA
 

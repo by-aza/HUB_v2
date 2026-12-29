@@ -1553,6 +1553,10 @@
             <button id="tab-diagnostic" type="button" onclick="schimbaTab('sectiune-diagnostic', 'tab-diagnostic')" class="sidebar-btn hidden w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium cursor-pointer">
                 <span aria-hidden="true">🩺</span> Diagnostic HUB
             </button>
+            <!-- Setări AI: rezervat rolului Admin, ascuns până la confirmarea rolului -->
+            <button id="tab-ai" type="button" onclick="schimbaTab('sectiune-ai', 'tab-ai')" class="sidebar-btn hidden w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium cursor-pointer">
+                <span aria-hidden="true">✨</span> Setări AI
+            </button>
             <!-- acces rapid la administrarea pieselor din Dezmembrări -->
             <button id="tab-dezmembrari" onclick="schimbaTab('sectiune-dezmembrari', 'tab-dezmembrari')" class="sidebar-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium cursor-pointer">
                 <span>⚙️</span> Dezmembrări
@@ -1761,6 +1765,96 @@
                             <button id="admin-push-save" type="submit" class="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" disabled>Salvează setările</button>
                             <button id="admin-push-reload" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-200 disabled:opacity-50">Reîncarcă</button>
                         </div>
+                    </form>
+                </div>
+            </section>
+
+            <!-- ===== SETĂRI AI (RPC-uri 'ai_admin_*', numai Admin) ===== -->
+            <section id="sectiune-ai" class="admin-page hidden" aria-labelledby="admin-ai-title">
+                <div class="max-w-5xl mx-auto space-y-4">
+                    <!-- sumar consum: azi, luna curentă și total pentru mediul ales -->
+                    <div class="glass-panel p-4 sm:p-6">
+                        <div class="flex flex-wrap items-end justify-between gap-3">
+                            <div>
+                                <h2 id="admin-ai-title" class="text-xl font-bold text-slate-100">Consum AI</h2>
+                                <p class="mt-1 text-sm text-slate-400">Cost estimat în USD din tarifele salvate; nu reprezintă factura furnizorului.</p>
+                            </div>
+                            <label class="text-sm text-slate-300">
+                                <span class="mb-1 block">Mediu</span>
+                                <select id="admin-ai-environment" class="rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100">
+                                    <option value="production">Production</option>
+                                    <option value="preview">Preview</option>
+                                    <option value="development">Development</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div id="admin-ai-summary" class="mt-4 grid gap-3 sm:grid-cols-3"></div>
+                        <!-- totaluri zilnice și lunare; tabelele derulează orizontal pe mobil -->
+                        <h3 class="mt-5 text-sm font-semibold text-slate-100">Zilnic (ultimele 62 de zile)</h3>
+                        <div class="mt-2 max-h-72 overflow-auto rounded-xl border border-slate-800"><table id="admin-ai-daily" class="min-w-full whitespace-nowrap text-sm text-slate-200"></table></div>
+                        <h3 class="mt-5 text-sm font-semibold text-slate-100">Lunar</h3>
+                        <div class="mt-2 max-h-72 overflow-auto rounded-xl border border-slate-800"><table id="admin-ai-monthly" class="min-w-full whitespace-nowrap text-sm text-slate-200"></table></div>
+                        <!-- totaluri istorice importate, deja incluse în sumarul de mai sus -->
+                        <ul id="admin-ai-imported" class="mt-3 space-y-1 text-xs text-sky-300"></ul>
+                    </div>
+
+                    <!-- istoricul cererilor individuale; derulează în ambele direcții -->
+                    <div class="glass-panel p-4 sm:p-6">
+                        <h2 class="text-xl font-bold text-slate-100">Istoric cereri</h2>
+                        <p class="mt-1 text-sm text-slate-400">Ultimele 100 de cereri, din toate mediile. Totalurile importate nu au cereri individuale.</p>
+                        <div class="mt-3 max-h-96 overflow-auto rounded-xl border border-slate-800"><table id="admin-ai-history" class="min-w-full whitespace-nowrap text-sm text-slate-200"></table></div>
+                    </div>
+
+                    <!-- configurarea citirii de facturi -->
+                    <form id="admin-ai-form" class="glass-panel p-4 sm:p-6">
+                        <h2 class="text-xl font-bold text-slate-100">Citire facturi</h2>
+                        <p class="mt-1 text-sm text-slate-400">Setările se aplică atât în Preview, cât și în Production.</p>
+                        <fieldset id="admin-ai-fields" class="mt-4 grid gap-4 sm:grid-cols-2" disabled>
+                            <label class="flex items-center gap-2 text-sm text-slate-300 sm:col-span-2">
+                                <input id="admin-ai-enabled" type="checkbox" class="rounded border-slate-600 bg-slate-900">
+                                Activează citirea facturilor cu AI
+                            </label>
+                            <label class="block text-sm text-slate-300">
+                                <span class="mb-1 block">Furnizor AI</span>
+                                <select id="admin-ai-provider" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100">
+                                    <option value="gemini">Gemini</option>
+                                    <option value="openrouter" disabled>OpenRouter · indisponibil</option>
+                                </select>
+                            </label>
+                            <label class="block text-sm text-slate-300">
+                                <span class="mb-1 block">Model</span>
+                                <input id="admin-ai-model" type="text" autocomplete="off" spellcheck="false" maxlength="87" pattern="gemini-[a-z0-9][a-z0-9.\-]*" placeholder="implicit server"
+                                    class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100">
+                                <span class="mt-1 block text-xs text-slate-500">Gol = variabila GEMINI_MODEL sau gemini-3.1-flash-lite.</span>
+                            </label>
+                            <label class="block text-sm text-slate-300 sm:col-span-2">
+                                <span class="mb-1 block">Instrucțiuni suplimentare (opțional)</span>
+                                <textarea id="admin-ai-instructions" rows="4" maxlength="2000" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100"></textarea>
+                                <span class="mt-1 block text-xs text-slate-500">Completează regulile obligatorii de extragere; nu le înlocuiește. Nu introduce date sensibile.</span>
+                            </label>
+                        </fieldset>
+                        <p id="admin-ai-status" class="mt-3 text-sm text-slate-300" role="status"></p>
+                        <div class="mt-3 flex flex-wrap gap-2">
+                            <button id="admin-ai-save" type="submit" class="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" disabled>Salvează setările</button>
+                            <button id="admin-ai-reload" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-200 disabled:opacity-50">Reîncarcă</button>
+                        </div>
+                    </form>
+
+                    <!-- tarife pe model; un tarif nou nu recalculează istoricul -->
+                    <form id="admin-ai-price-form" class="glass-panel p-4 sm:p-6">
+                        <h2 class="text-xl font-bold text-slate-100">Tarife model</h2>
+                        <p class="mt-1 text-sm text-slate-400">USD per 1M tokeni; tokenii de gândire folosesc tariful de ieșire. Fără tarif, costul rămâne necunoscut.</p>
+                        <ul id="admin-ai-prices" class="mt-3 space-y-1 font-mono text-sm text-slate-300"></ul>
+                        <fieldset id="admin-ai-price-fields" class="mt-3 grid gap-3 sm:grid-cols-[minmax(0,2fr)_1fr_1fr_auto] sm:items-end" disabled>
+                            <label class="block text-sm text-slate-300"><span class="mb-1 block">Model</span>
+                                <input id="admin-ai-price-model" type="text" required autocomplete="off" spellcheck="false" maxlength="87" pattern="gemini-[a-z0-9][a-z0-9.\-]*" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100"></label>
+                            <label class="block text-sm text-slate-300"><span class="mb-1 block">Intrare</span>
+                                <input id="admin-ai-price-input" type="number" required min="0" max="999999" step="0.000001" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100"></label>
+                            <label class="block text-sm text-slate-300"><span class="mb-1 block">Ieșire</span>
+                                <input id="admin-ai-price-output" type="number" required min="0" max="999999" step="0.000001" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-slate-100"></label>
+                            <button type="submit" class="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-200">Salvează tariful</button>
+                        </fieldset>
+                        <p id="admin-ai-price-status" class="mt-2 text-sm text-slate-300" role="status"></p>
                     </form>
                 </div>
             </section>
@@ -2452,6 +2546,8 @@
         </div>
     </main>
 
+    <!-- Logica panoului Setări AI; folosește clientul 'sb' definit mai jos -->
+    <script src="/js/admin_ai.js?v=1"></script>
     <script>
         function setMobileSidebarState(isOpen) {
             const sidebar = document.querySelector('.admin-sidebar');
@@ -3155,7 +3251,8 @@
             'tab-diagnostic': 'sectiune-diagnostic',
             'tab-dezmembrari': 'sectiune-dezmembrari',
             'tab-useri': 'sectiune-useri',
-            'tab-todo': 'sectiune-todo'
+            'tab-todo': 'sectiune-todo',
+            'tab-ai': 'sectiune-ai'
         };
         const adminSectionTitleMap = {
             'sectiune-megafon': 'Megafon (Anunțuri Interne)',
@@ -3168,7 +3265,8 @@
             'sectiune-diagnostic': 'Diagnostic HUB',
             'sectiune-dezmembrari': 'Dezmembrări',
             'sectiune-useri': 'Gestionare Useri',
-            'sectiune-todo': 'TODO'
+            'sectiune-todo': 'TODO',
+            'sectiune-ai': 'Setări AI'
         };
         const userPermissionFields = [
             ['perm_deviz_estimativ', 'deviz_estimativ'],
@@ -3295,6 +3393,8 @@
         function canAccessAdminTab(tabId, profile = currentAdminProfile) {
             if (tabId === 'tab-todo') return profile?.rol_id === 1;
             if (tabId === 'tab-push') return isAdminUser(profile);
+            /* Setări AI este exclusiv Admin, fără bifă separată */
+            if (tabId === 'tab-ai') return isAdminUser(profile);
             /* Diagnostic HUB este exclusiv Admin, fără bifă separată */
             if (tabId === 'tab-diagnostic') return isAdminUser(profile);
             return hasAdminTabPermission(adminTabPermissionMap[tabId], profile);
@@ -3500,7 +3600,8 @@
                 stopDiagnosticRefresh();
                 // Secțiunile rezervate rolului verifică accesul și când sunt deschise direct.
                 const accessTabId = sectiuneId === 'sectiune-push' ? 'tab-push'
-                    : sectiuneId === 'sectiune-todo' ? 'tab-todo' : butonId;
+                    : sectiuneId === 'sectiune-todo' ? 'tab-todo'
+                    : sectiuneId === 'sectiune-ai' ? 'tab-ai' : butonId;
                 if (!canAccessAdminTab(accessTabId)) {
                     const firstTabId = await applyAdminTabPermissions();
                     const redirectedSectionId = firstTabId ? adminTabSectionMap[firstTabId] : null;
@@ -3542,6 +3643,9 @@
                 }
                 if (sectiuneId === 'sectiune-push') {
                     void loadAdminPushSettings();
+                }
+                if (sectiuneId === 'sectiune-ai') {
+                    void loadAdminAiSettings();
                 }
                 if (sectiuneId === 'sectiune-megafon') {
                     loadAnnouncementHistory();

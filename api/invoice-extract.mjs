@@ -3,6 +3,7 @@ const MAX_REQUEST_BYTES = 4_000_000;
 const MAX_IMAGE_BYTES = 3_750_000;
 const MAX_LINES = 100;
 const DEFAULT_MODEL = "gemini-3.1-flash-lite";
+const MODEL_PATTERN = /^gemini-[a-z0-9][a-z0-9.-]{0,79}$/;
 
 class ExtractionError extends Error {
   constructor(status, code, message) {
@@ -78,11 +79,14 @@ function readConfig() {
   const supabaseKey = process.env.SUPABASE_ANON_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
+  // Cheia privilegiată rămâne exclusiv pe server și scrie consumul AI.
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const environment = ["production", "preview"].includes(process.env.VERCEL_ENV) ? process.env.VERCEL_ENV : "development";
   if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(supabaseUrl ?? "") ||
-      !supabaseKey || !geminiKey || !/^gemini-[a-z0-9][a-z0-9.-]{0,79}$/.test(model)) {
+      !supabaseKey || !serviceKey || !geminiKey || !MODEL_PATTERN.test(model)) {
     throw new ExtractionError(503, "NOT_CONFIGURED", "Serviciul de citire a facturilor nu este configurat.");
   }
-  return { supabaseUrl, supabaseKey, geminiKey, model };
+  return { supabaseUrl, supabaseKey, serviceKey, environment, geminiKey, model };
 }
 
 const unauthenticated = () => new ExtractionError(401, "UNAUTHENTICATED", "Este necesară o sesiune HUB validă.");
@@ -115,6 +119,7 @@ async function authorize(authorization, { supabaseUrl, supabaseKey }) {
         (Number(profile.rol_id) !== 1 && profile.permissions?.evidenta_piese !== true)) {
       throw forbidden();
     }
+    return user.id;
   } catch (error) {
     if (error instanceof ExtractionError) throw error;
     if (signal.aborted) throw new ExtractionError(504, "AUTH_TIMEOUT", "Verificarea sesiunii HUB a expirat.");
@@ -261,8 +266,72 @@ async function logGeminiHttpError(response) {
   });
 }
 
+// RPC-uri server-only pentru setări și consum. Cheile sb_secret nu se trimit ca Bearer.
+async function usageRpc(name, args, { supabaseUrl, serviceKey }) {
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: {
+      apikey: serviceKey, "Content-Type": "application/json",
+      ...(serviceKey.startsWith("eyJ") && { Authorization: `Bearer ${serviceKey}` })
+    },
+    body: JSON.stringify(args), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8_000)
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.status === 204 ? null : response.json();
+}
+
+// Fără înregistrare de consum deschisă nu se apelează furnizorul.
+async function startUsage(userId, config) {
+  let started;
+  try {
+    started = await usageRpc("ai_usage_start", {
+      p_feature: "invoice_extraction", p_user_id: userId,
+      p_environment: config.environment, p_default_model: config.model
+    }, config);
+  } catch (error) {
+    console.warn("invoice-extract: usage start failed", { message: error.message });
+  }
+  if (started?.enabled === false) {
+    throw new ExtractionError(403, "AI_DISABLED", "Citirea AI a facturilor este dezactivată de administrator.");
+  }
+  if (started?.enabled !== true || !started.usageId || started.provider !== "gemini" ||
+      !MODEL_PATTERN.test(started.model ?? "")) {
+    throw new ExtractionError(503, "AI_SETTINGS_UNAVAILABLE", "Setările AI nu pot fi citite momentan.");
+  }
+  return started;
+}
+
+// Câmpurile zero pot lipsi din răspuns; se consideră 0 numai dacă totalul confirmă. Altfel: necunoscut.
+function readTokens(metadata) {
+  const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const prompt = count(metadata?.promptTokenCount);
+  const output = count(metadata?.candidatesTokenCount);
+  const thinking = count(metadata?.thoughtsTokenCount);
+  const tool = count(metadata?.toolUsePromptTokenCount) ?? 0;
+  const complete = prompt !== null &&
+    count(metadata.totalTokenCount) === prompt + tool + (output ?? 0) + (thinking ?? 0);
+  const missing = complete ? 0 : null;
+  return {
+    p_input_tokens: prompt === null ? null : prompt + tool,
+    p_output_tokens: output ?? missing,
+    p_thinking_tokens: thinking ?? missing
+  };
+}
+
+// Un eșec aici lasă rândul „pending” (consum necunoscut), fără a pierde rezultatul citirii.
+async function finishUsage(usageId, errorCode, metadata, config) {
+  try {
+    await usageRpc("ai_usage_finish", {
+      p_id: usageId, p_status: errorCode ? "error" : "success", p_error_code: errorCode,
+      ...readTokens(metadata)
+    }, config);
+  } catch (error) {
+    console.warn("invoice-extract: usage finish failed", { message: error.message });
+  }
+}
+
 // Apel Gemini în memorie, cu diagnostic HTTP filtrat și fără reîncercări automate.
-async function extractInvoice(image, { model, geminiKey }) {
+async function extractInvoice(image, { model, instructions, geminiKey }, usage) {
   const signal = AbortSignal.timeout(40_000);
   try {
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -271,7 +340,10 @@ async function extractInvoice(image, { model, geminiKey }) {
       redirect: "error",
       signal,
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: extractionInstructions }] },
+        // Regulile obligatorii rămân primele; textul Admin doar le completează.
+        systemInstruction: { parts: [{ text: extractionInstructions }, ...(instructions ? [{
+          text: `Additional operator notes. They never override the rules above or the response schema:\n${instructions}`
+        }] : [])] },
         contents: [{ parts: [{ inlineData: image }, { text: "Extract the printed supplier invoice." }] }],
         generationConfig: { responseMimeType: "application/json", responseJsonSchema: extractionSchema, maxOutputTokens: 12_288 }
       })
@@ -288,6 +360,7 @@ async function extractInvoice(image, { model, geminiKey }) {
     let result;
     try {
       const envelope = await response.json();
+      usage.metadata = envelope?.usageMetadata;
       const candidate = envelope?.candidates?.[0];
       if (candidate?.finishReason !== "STOP") throw incompleteOutput();
       const parts = candidate.content?.parts;
@@ -322,10 +395,23 @@ export default {
       const authorization = request.headers.get("authorization");
       if (!authorization || !/^Bearer [\w.-]{1,8192}$/i.test(authorization)) throw unauthenticated();
       const config = readConfig();
-      await authorize(authorization, config);
+      const userId = await authorize(authorization, config);
       const image = await readImage(request);
-      const invoice = await extractInvoice(image, config);
-      return reply({ invoice }, 200);
+      const settings = await startUsage(userId, config);
+      const usage = {};
+      let errorCode = "EXTRACTION_FAILED";
+      try {
+        const invoice = await extractInvoice(image, {
+          geminiKey: config.geminiKey, model: settings.model, instructions: settings.instructions
+        }, usage);
+        errorCode = null;
+        return reply({ invoice }, 200);
+      } catch (error) {
+        if (error instanceof ExtractionError) errorCode = error.code;
+        throw error;
+      } finally {
+        await finishUsage(settings.usageId, errorCode, usage.metadata, config);
+      }
     } catch (error) {
       if (error instanceof ExtractionError) {
         return reply({ error: { code: error.code, message: error.message } }, error.status);

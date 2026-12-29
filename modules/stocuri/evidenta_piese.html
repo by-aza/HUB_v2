@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
-  <link rel="stylesheet" href="../../css/evidenta_piese.css?v=invoice-ai-5">
+  <link rel="stylesheet" href="../../css/evidenta_piese.css?v=invoice-ai-6">
   <!-- notificările atelierului (clopoțelul comun) -->
   <link rel="stylesheet" href="/css/hub-notificari.css?v=20261214-bell">
   <script src="/js/hub-notificari.js?v=20261214-bell"></script>
@@ -244,6 +244,11 @@
               <div class="ep-invoice-ai-assignments">
                 <div class="ep-invoice-ai-vehicles" id="invoiceAiVehicles"></div>
               </div>
+              <!-- Mesaj ajutător în spațiul central, vizibil doar fără rânduri de atribuire. -->
+              <p class="ep-invoice-ai-help">
+                <span>Completează doar pozițiile atribuite unei mașini.</span>
+                <span>Pozițiile rămase preiau înmatricularea implicită sau rămân libere.</span>
+              </p>
             </div>
             <template id="invoiceAiVehicleTemplate">
               <div class="ep-field ep-invoice-ai-vehicle">

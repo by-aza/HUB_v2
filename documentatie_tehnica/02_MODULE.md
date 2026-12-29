@@ -346,8 +346,9 @@ Probe: [ep_invoice_duplicate_ui.cjs](../tests/ep_invoice_duplicate_ui.cjs),
 **56 PASS** în Chrome local cu transport simulat: creare/editare, normalizare,
 schimbări de furnizor, corectare, resetarea formularului și salvare.
 
-- Sursele LAB v2.3 au fost integrate local pe `feature-responsive` la 05.11.2026;
-  **backendul EP este instalat și verificat read-only; frontendul nu este publicat**.
+- La transferul surselor LAB v2.3 pe `feature-responsive`, din 05.11.2026,
+  backendul EP era instalat și verificat read-only, iar publicarea frontendului
+  era restantă.
 - Runtime: pagina/CSS/JS EP, `js/evidenta_piese_api.js`, `js/ep_df_import.js` și
   deltele punctuale HUB/Admin/DF/print; destinația folosește configurația sa existentă.
 - În sidebar și carduri: **BIROU, imediat după Căutare Deviz**, accent turcoaz al iconului, fără badge NEW; descrierea cardului este „Facturi, alocări și retururi”, fără mărirea cardului sau a grilei,
@@ -365,6 +366,47 @@ schimbări de furnizor, corectare, resetarea formularului și salvare.
   de verificarea read-only a producției la 05.11; acceptanța
   live rămâne **NEEDS_REVIEW**. [Stadiu și limite](evidenta_piese/PLAN_EVIDENTA_PIESE.md),
   [manifestul exact de transfer](../HANDOFF_CODEX.md).
+
+#### Citire facturi cu AI
+
+În modalul **Factură nouă**, butonul **✨ Citește cu AI** acceptă o imagine
+JPEG sau PNG de maximum 3,75 MB prin selector, drag-and-drop sau lipire.
+**Citește și completează** cere extragerea din [funcția Vercel pentru
+Gemini](06_DEPENDENTE_SI_INTEGRARI.md#extragere-facturi-cu-gemini), apoi
+precompletează formularul existent. Un formular cu date introduse se
+înlocuiește doar după confirmare.
+
+- **Atribuiri:** operatorul adaugă mașini și liste de poziții, de exemplu `1, 3, 5`.
+  HUB normalizează și validează înmatriculările și respinge pozițiile invalide,
+  duplicate sau în afara listei extrase. Atribuirile explicite au prioritate.
+  Celelalte poziții preiau înmatricularea implicită dacă este completată.
+  Cu implicitul gol, acestea rămân neatribuite.
+- **Verificare:** o potrivire unică în registru după CUI sau nume permite
+  selectarea automată a furnizorului. Operatorul selectează furnizorul când
+  potrivirea e incertă. Pozițiile păstrează ordinea tipărită. Valorile lipsă sau
+  incerte sunt semnalate, iar o cotă TVA necitită trebuie completată explicit.
+  Pentru facturi în RON cu linii complet calculabile, HUB compară la ban totalurile
+  de achiziție net, TVA și brut cu totalurile tipărite citite cu încredere.
+  O diferență afișează un avertisment. Totalurile HUB se calculează din linii.
+- **Salvare:** precompletarea reactivează verificarea duplicatului după furnizor și
+  număr. Operatorul verifică rezultatul și apasă **Salvează factura**, care rulează
+  validările existente și apelează `ep_save_invoice`. Extragerea și precompletarea
+  nu salvează factura.
+
+Surse UI: [modal](../modules/stocuri/evidenta_piese.html),
+[logică EP](../js/evidenta_piese.js) și [stiluri EP](../css/evidenta_piese.css).
+
+**Confirmat live în Vercel Preview de utilizator:** extragerea unei facturi
+INTERCARS cu 5 poziții, prețuri unitare nete corecte după discounturi, atribuiri
+către mai multe mașini și poziții rămase neatribuite. Au fost confirmate
+avertismentul de factură duplicată, avertismentul pentru o diferență față de
+totalurile tipărite de 0,01 RON și absența salvării automate.
+
+**Rămas de făcut:** mesaj de ghidare centrat în panoul AI și testarea facturilor
+altor furnizori. Sunt planificate **Admin → Setări AI**, alegerea furnizorului
+Gemini/OpenRouter și a modelului din Admin, instrucțiuni editabile de extragere,
+statistici de consum de tokenuri și cost estimat. Publicarea în producție
+urmează după acceptanță.
 
 ### 6.4 Comenzi piese — placeholder
 
