@@ -227,7 +227,41 @@ function normalizeInvoice(result) {
   return { header, supplier, lines, printedTotals, uncertainFields: [...uncertain] };
 }
 
-// Apel Gemini fără instrumente, stocare, jurnalizare sau reîncercări automate.
+// Diagnosticul folosește doar coduri cunoscute și mesaje fixe, fără textul furnizorului.
+const geminiErrorMessages = new Map([
+  ["INVALID_ARGUMENT", "Gemini a respins parametrii cererii."],
+  ["FAILED_PRECONDITION", "O precondiție Gemini nu este îndeplinită."],
+  ["UNAUTHENTICATED", "Gemini nu a putut autentifica cererea."],
+  ["PERMISSION_DENIED", "Gemini a refuzat accesul."],
+  ["NOT_FOUND", "Modelul sau resursa Gemini solicitată nu este disponibilă."],
+  ["RESOURCE_EXHAUSTED", "Cota sau limita de cereri Gemini a fost atinsă."],
+  ["DEADLINE_EXCEEDED", "Gemini a depășit timpul de răspuns."],
+  ["INTERNAL", "Gemini a raportat o eroare internă."],
+  ["UNAVAILABLE", "Serviciul Gemini este indisponibil."]
+]);
+const geminiErrorReasons = new Map([
+  ["API_KEY_INVALID", "Cheia API Gemini a fost respinsă."],
+  ["API_KEY_SERVICE_BLOCKED", "Restricțiile cheii API blochează accesul la Gemini."],
+  ["SERVICE_DISABLED", "Serviciul Gemini nu este activat pentru proiect."],
+  ["BILLING_DISABLED", "Facturarea nu este activată pentru proiect."]
+]);
+
+async function logGeminiHttpError(response) {
+  const { error } = (await response.json().catch(() => null)) ?? {};
+  const reason = Array.isArray(error?.details) ? error.details.find((detail) =>
+    detail?.["@type"] === "type.googleapis.com/google.rpc.ErrorInfo" && geminiErrorReasons.has(detail.reason)
+  )?.reason : undefined;
+  const statusCode = geminiErrorMessages.has(error?.status) ? error.status : null;
+  const httpStatus = response.status;
+  console.warn("invoice-extract: Gemini HTTP error", {
+    httpStatus,
+    geminiCode: statusCode ?? (error?.code === httpStatus ? error.code : null),
+    geminiReason: reason ?? null,
+    message: geminiErrorReasons.get(reason) ?? geminiErrorMessages.get(statusCode) ?? "Gemini a returnat o eroare HTTP."
+  });
+}
+
+// Apel Gemini în memorie, cu diagnostic HTTP filtrat și fără reîncercări automate.
 async function extractInvoice(image, { model, geminiKey }) {
   const signal = AbortSignal.timeout(40_000);
   try {
@@ -242,6 +276,7 @@ async function extractInvoice(image, { model, geminiKey }) {
         generationConfig: { responseMimeType: "application/json", responseJsonSchema: extractionSchema, maxOutputTokens: 12_288 }
       })
     });
+    if (!response.ok) await logGeminiHttpError(response);
     if (response.status === 429) {
       throw new ExtractionError(429, "GEMINI_QUOTA", "Limita de utilizare Gemini a fost atinsă. Încearcă mai târziu.");
     }
