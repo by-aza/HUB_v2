@@ -1,4 +1,0 @@
-Source: https://github.com/syssi/esphome-jk-bms
-Revision: aeb83c249c54bd10434fc01a78d9753d385c9d04
-Patch SHA-256: 5018e347aa9e3723cda81ff2f44a0814985e6b4b024210ea64afdb156c4c7a64
-ESPHome loads the patched local files from the revision-specific directory.
