@@ -125,7 +125,8 @@ async function loadRealVehicleAdvances(vehicleId){
 
     const paymentsByAdvance=new Map();
     paymentRows.forEach(payment=>{const paymentKey=String(payment.avans_id),items=paymentsByAdvance.get(paymentKey)||[];items.push(payment);paymentsByAdvance.set(paymentKey,items)});
-    realAdvancesByVehicle.set(key,(advanceRows||[]).map(advance=>({...advance,payments:paymentsByAdvance.get(String(advance.id))||[]})));
+    const devizInfo=await loadAdvanceDevizInfo(vehicleId,advanceRows||[]);
+    realAdvancesByVehicle.set(key,(advanceRows||[]).map(advance=>({...advance,payments:paymentsByAdvance.get(String(advance.id))||[],deviz:devizInfo(advance)})));
     realVisitsByVehicle.set(key,visitRows||[]);
     realAdvancesLoadState.set(key,"ready");
   }catch(error){
@@ -140,6 +141,32 @@ function preferredContact(contacts,type){
   const matches=contacts.filter(contact=>String(contact.tip||"").toLowerCase()===type&&String(contact.valoare||"").trim());
   const principal=matches.find(contact=>contact.este_principal===true||contact.este_principal===1||contact.este_principal==="true");
   return String((principal||matches[0])?.valoare||"").trim();
+}
+
+/* toate telefoanele clientului: principalul primul, apoi celelalte, în ordinea creării */
+function phoneContacts(contacts){
+  const primary=preferredContact(contacts,"telefon");
+  const list=contacts.filter(contact=>String(contact.tip||"").toLowerCase()==="telefon"&&String(contact.valoare||"").trim()).map(contact=>({id:contact.id,value:String(contact.valoare).trim(),principal:contact.este_principal===true}));
+  const main=list.find(item=>item.principal&&item.value===primary)||list.find(item=>item.value===primary);
+  return main?[main,...list.filter(item=>item!==main)]:list;
+}
+/* DESTINATAR SMS / WhatsApp: singurul punct de alegere a numărului, de folosit și de integrările viitoare.
+   Numai primul număr de dinaintea „/” din telefonul principal; întoarce formatul +40… / +prefix sau "" dacă
+   este invalid. Nu se trece la alt număr. */
+function notificationPhone(row){
+  let number=String(row?.phone||"").split("/")[0].replace(/[\s().-]/g,"");
+  if(number.startsWith("00"))number="+"+number.slice(2);
+  if(/^0[1-9]\d{8}$/.test(number))number="+4"+number;
+  else if(/^40\d{9}$/.test(number))number="+"+number;
+  return /^\+(40[1-9]\d{8}|(?!40)[1-9]\d{7,14})$/.test(number)?number:"";
+}
+/* numai pentru afișare: un câmp cu „a / b” apare ca două numere; valoarea salvată nu se schimbă */
+function phoneNumbers(row){
+  return (row.phones||[]).flatMap(item=>item.value.split(/[\/;,]/).map(part=>part.trim()).filter(Boolean));
+}
+function phoneListHtml(row,placeholder="—"){
+  const numbers=phoneNumbers(row);
+  return numbers.length?`<span class="cn-phone-list">${numbers.map(number=>dossierCopyValue(number,"phone")).join(" | ")}</span>`:escapeHtml(placeholder);
 }
 
 /* data cea mai recentă dintre client și vehicul stabilește dacă rândul este nou */
@@ -221,7 +248,7 @@ function isScheduledNotificationEligible(notification,row,config=realNotificatio
   const thresholds=config?.thresholds||[],channels=(config?.channels||[]).map(value=>String(value).toLowerCase()),channel=String(notification.canal||"").toLowerCase();
   if(!(row.timing||[]).includes(Number(notification.prag_zile))||!thresholds.includes(Number(notification.prag_zile)))return false;
   if(!(row.channels||[]).some(value=>String(value).toLowerCase()===channel)||!channels.includes(channel))return false;
-  return channel==="email"?Boolean(row.email):["whatsapp","sms"].includes(channel)&&Boolean(row.phone);
+  return channel==="email"?Boolean(row.email):["whatsapp","sms"].includes(channel)&&Boolean(notificationPhone(row));
 }
 
 /* după salvare anulează exclusiv programările care nu mai respectă preferințele curente */
@@ -280,7 +307,7 @@ async function loadClientVehicleRows(){
       const yearColumn=supportedColumn("clienti_vehicule",["an_fabricatie","an"]);
       const clientStatus=String(client.status_activitate||"activ"),vehicleStatus=String(vehicle.status_vehicul||"activ");
       const reminders=vehicleStatus==="activ"?(vehicleDeadlinesByVehicle.get(String(vehicle.id))||[]).filter(deadline=>deadline.activ===true&&deadline.data_termen):[];
-      const row={clientId:client.id,vehicleId:vehicle.id,clientStatus,vehicleStatus,code:String(client.cod_client||"").trim(),name:String(client.nume||"").trim(),phone:preferredContact(contacts,"telefon"),email:preferredContact(contacts,"email"),notes:String(client.observatii||"").trim(),channels,consent:client.acord_notificari===true,timing,plate:String(vehicle.nr_inmatriculare||"").trim(),makeModel:String(vehicle.marca_model||"").trim(),year:yearColumn?vehicle[yearColumn]||"":"",vin:String(vehicle.serie_vin||"").trim(),vehicleNotes:String(vehicle.observatii||"").trim(),clientCreatedAt:client.created_at,createdAt:latestCreatedAt(client.created_at,vehicle.created_at),reminders};
+      const row={clientId:client.id,vehicleId:vehicle.id,clientStatus,vehicleStatus,code:String(client.cod_client||"").trim(),name:String(client.nume||"").trim(),phone:preferredContact(contacts,"telefon"),phones:phoneContacts(contacts),email:preferredContact(contacts,"email"),notes:String(client.observatii||"").trim(),channels,consent:client.acord_notificari===true,timing,plate:String(vehicle.nr_inmatriculare||"").trim(),makeModel:String(vehicle.marca_model||"").trim(),year:yearColumn?vehicle[yearColumn]||"":"",vin:String(vehicle.serie_vin||"").trim(),vehicleNotes:String(vehicle.observatii||"").trim(),clientCreatedAt:client.created_at,createdAt:latestCreatedAt(client.created_at,vehicle.created_at),reminders};
       row.profileState=profileVisualState(row);row.nextReminder=nearestReminderSummary(row.reminders);row.hasEligibleScheduled=(scheduledByVehicle.get(String(row.vehicleId))||[]).some(notification=>isScheduledNotificationEligible(notification,row,listNotificationConfig));return row;
     }).filter(Boolean).sort(sortClientVehicleRows);
     const scopedRows=clientVehicleRows.filter(row=>activityScope==="all"||(activityScope==="active"?isOperationalRow(row):!isOperationalRow(row)));
@@ -297,7 +324,7 @@ async function loadClientVehicleRows(){
 function filteredRows(){
   const raw=dom.search.value.toLowerCase().trim(),plateTerm=normalizePlate(dom.search.value);
   return clientVehicleRows.filter(row=>{
-    const fields=[row.name,row.phone,row.email,row.vin,row.makeModel,row.code].map(value=>String(value||"").toLowerCase());
+    const fields=[row.name,row.phone,...(row.phones||[]).map(item=>item.value),row.email,row.vin,row.makeModel,row.code].map(value=>String(value||"").toLowerCase());
     const searchOk=!raw||fields.some(value=>value.includes(raw))||(plateTerm&&normalizePlate(row.plate).includes(plateTerm));
     const activityOk=activityScope==="all"||(activityScope==="active"?isOperationalRow(row):!isOperationalRow(row));
     return searchOk&&activityOk;
@@ -397,7 +424,7 @@ function renderTable(){
   const rows=filteredRows(),rowsPerPage=calculateRowsPerPage(),pages=Math.max(1,Math.ceil(rows.length/rowsPerPage));
   currentPage=Math.min(currentPage,pages);const shown=rows.slice((currentPage-1)*rowsPerPage,currentPage*rowsPerPage);
   const stateLabels={incomplete:"Profil de completat",new:"Client sau vehicul nou",regular:"Profil complet"};
-  dom.table.innerHTML=shown.map(row=>`<tr tabindex="0" class="cn-real-data-row ${String(row.vehicleId)===String(selectedRealVehicleId)?"is-selected":""}" data-select-real-vehicle="${escapeHtml(row.vehicleId)}"><td><strong class="cn-client-name is-${row.profileState}" title="${stateLabels[row.profileState]}">${escapeHtml(row.name||"—")}</strong></td><td>${escapeHtml(row.phone||"—")}</td><td><strong class="cn-plate">${escapeHtml(row.plate||"—")}</strong></td><td>${escapeHtml(row.makeModel||"—")}</td>${reminderTableCells(row)}</tr>`).join("");
+  dom.table.innerHTML=shown.map(row=>`<tr tabindex="0" class="cn-real-data-row ${String(row.vehicleId)===String(selectedRealVehicleId)?"is-selected":""}" data-select-real-vehicle="${escapeHtml(row.vehicleId)}"><td><strong class="cn-client-name is-${row.profileState}" title="${stateLabels[row.profileState]}">${escapeHtml(row.name||"—")}</strong></td><td>${phoneListHtml(row)}</td><td><strong class="cn-plate">${escapeHtml(row.plate||"—")}</strong></td><td>${escapeHtml(row.makeModel||"—")}</td>${reminderTableCells(row)}</tr>`).join("");
   if(rows.length)emptyState.hidden=true;else renderListState("empty");
   document.getElementById("visibleCount").textContent=shown.length;document.getElementById("allRowsCount").textContent=rows.length;document.getElementById("clientTotal").textContent=`${new Set(clientVehicleRows.map(row=>String(row.clientId))).size} clienți`;pagination.innerHTML=rows.length?Array.from({length:pages},(_,index)=>`<button class="${index+1===currentPage?"is-active":""}" data-page="${index+1}">${index+1}</button>`).join(""):"";
 }
@@ -423,12 +450,60 @@ function realGeneralTab(row,vehicles){
   const timing=row.timing?.length?row.timing.map(value=>value===0?"În ziua termenului":`${value} zile`):["Nespecificat"];
   const deadlines=[...(row.reminders||[])].sort((a,b)=>String(a.data_termen).localeCompare(String(b.data_termen)));
   const deadlineRows=deadlines.map(deadline=>`<div class="cn-general-deadline"><strong>${escapeHtml(deadlineDisplayName(deadline))}</strong><span>${formatDate(deadline.data_termen)}</span></div>`).join("")||'<span class="cn-preview-message">Fără termene setate</span>';
-  return`<div class="cn-tab-stack"><section class="cn-card"><div class="cn-card-header"><h3>Date de contact</h3><span class="cn-consent ${row.consent?"":"cn-no-consent"}">${row.consent?"Acord confirmat":"Fără acord"}</span></div><div class="cn-contact-grid"><div class="cn-info-row"><i data-lucide="phone"></i>${dossierCopyValue(row.phone,"phone","Nespecificat")}</div><div class="cn-info-row"><i data-lucide="mail"></i>${escapeHtml(row.email||"Nespecificat")}</div></div><!-- canalele și pragurile rămân pe același rând pe desktop --><div class="cn-contact-preferences"><div class="cn-preference-group"><strong>Canale selectate</strong><div class="cn-channel-list">${channels.map(channel=>`<span class="cn-chip">${escapeHtml(channel)}</span>`).join("")}</div></div><div class="cn-preference-group cn-preference-group-right"><strong>Preferințe notificări</strong><div class="cn-timing-list">${timing.map(item=>`<span class="cn-chip">${escapeHtml(item)}</span>`).join("")}</div></div></div>${row.notes?`<p class="cn-note cn-client-observations">${escapeHtml(row.notes)}</p>`:""}</section><section class="cn-card"><div class="cn-card-header"><h3>Vehicule (${vehicles.length})</h3><button type="button" class="cn-button cn-button-small cn-button-primary" data-action="add-real-vehicle"><i data-lucide="plus"></i> Adaugă mașină</button></div><div class="cn-vehicle-list">${vehicles.map(vehicle=>`<button class="cn-vehicle-card ${String(vehicle.vehicleId)===String(row.vehicleId)?"is-selected":""}" data-select-real-vehicle="${escapeHtml(vehicle.vehicleId)}"><span><strong>${escapeHtml(vehicle.makeModel||"Vehicul nespecificat")}</strong><small>${vehicle.year?`${escapeHtml(vehicle.year)} · `:""}VIN ${dossierCopyValue(vehicle.vin,"vin","nespecificat")}</small></span><span class="cn-vehicle-card-status"><strong class="cn-plate">${dossierCopyValue(vehicle.plate,"plate","—")}</strong>${vehicle.vehicleStatus!=="activ"?`<em class="cn-activity-badge is-inactive">${escapeHtml(vehicleActivityLabel(vehicle.vehicleStatus))}</em>`:""}</span></button>`).join("")}</div></section><section class="cn-card cn-general-deadlines"><div class="cn-card-header"><h3>Termene · <span class="cn-plate">${dossierCopyValue(row.plate,"plate","—")}</span></h3></div><div class="cn-general-deadline-list">${deadlineRows}</div></section></div>`;
+  return`<div class="cn-tab-stack"><section class="cn-card"><div class="cn-card-header"><h3>Date de contact</h3><span class="cn-consent ${row.consent?"":"cn-no-consent"}">${row.consent?"Acord confirmat":"Fără acord"}</span></div><div class="cn-contact-grid"><div class="cn-info-row"><i data-lucide="phone"></i>${phoneListHtml(row,"Nespecificat")}</div><div class="cn-info-row"><i data-lucide="mail"></i>${escapeHtml(row.email||"Nespecificat")}</div></div><!-- canalele și pragurile rămân pe același rând pe desktop --><div class="cn-contact-preferences"><div class="cn-preference-group"><strong>Canale selectate</strong><div class="cn-channel-list">${channels.map(channel=>`<span class="cn-chip">${escapeHtml(channel)}</span>`).join("")}</div></div><div class="cn-preference-group cn-preference-group-right"><strong>Preferințe notificări</strong><div class="cn-timing-list">${timing.map(item=>`<span class="cn-chip">${escapeHtml(item)}</span>`).join("")}</div></div></div>${row.notes?`<p class="cn-note cn-client-observations">${escapeHtml(row.notes)}</p>`:""}</section><section class="cn-card"><div class="cn-card-header"><h3>Vehicule (${vehicles.length})</h3><button type="button" class="cn-button cn-button-small cn-button-primary" data-action="add-real-vehicle"><i data-lucide="plus"></i> Adaugă mașină</button></div><div class="cn-vehicle-list">${vehicles.map(vehicle=>`<button class="cn-vehicle-card ${String(vehicle.vehicleId)===String(row.vehicleId)?"is-selected":""}" data-select-real-vehicle="${escapeHtml(vehicle.vehicleId)}"><span><strong>${escapeHtml(vehicle.makeModel||"Vehicul nespecificat")}</strong><small>${vehicle.year?`${escapeHtml(vehicle.year)} · `:""}VIN ${dossierCopyValue(vehicle.vin,"vin","nespecificat")}</small></span><span class="cn-vehicle-card-status"><strong class="cn-plate">${dossierCopyValue(vehicle.plate,"plate","—")}</strong>${vehicle.vehicleStatus!=="activ"?`<em class="cn-activity-badge is-inactive">${escapeHtml(vehicleActivityLabel(vehicle.vehicleStatus))}</em>`:""}</span></button>`).join("")}</div></section><section class="cn-card cn-general-deadlines"><div class="cn-card-header"><h3>Termene · <span class="cn-plate">${dossierCopyValue(row.plate,"plate","—")}</span></h3></div><div class="cn-general-deadline-list">${deadlineRows}</div></section></div>`;
 }
 
 /* totalul unei fișe reale provine exclusiv din plățile asociate în Supabase */
 const realAdvanceTotal=advance=>(advance.payments||[]).reduce((sum,payment)=>sum+(Number(payment.suma)||0),0);
 const realDateKey=value=>String(value||"").slice(0,10);
+
+/* aceleași reguli ca politica de citire a liniilor de Deviz Final și ca funcția de import */
+function devizAccess(){
+  const rights=profile?.permissions||{},admin=Number(profile?.rol_id)===1;
+  const own=key=>rights[key]===true||(!(key in rights)&&rights.devize===true);
+  return{lines:admin||own("deviz_final")||own("cautare_deviz")||rights.admin_devize===true||rights.comenzi_piese_sh===true,importable:admin||rights.deviz_final===true};
+}
+/* legătura avans–Deviz Final din relațiile existente; numai citire. Lipsa unei linii vizibile nu înseamnă „disponibil”. */
+async function loadAdvanceDevizInfo(vehicleId,advances){
+  const access=devizAccess(),links=new Map(),estimates=new Map(),importable=new Set(),ids=advances.map(item=>item.id);
+  let linksKnown=access.lines;
+  if(ids.length&&access.lines){
+    try{
+      const{data,error}=await supabaseClient.from("deviz_final_linii").select("avans_id, total, id_deviz_final").in("avans_id",ids);
+      if(error)throw error;
+      (data||[]).forEach(line=>links.set(String(line.avans_id),line));
+      const devizIds=[...new Set((data||[]).map(line=>line.id_deviz_final))];
+      if(devizIds.length){
+        const{data:headers,error:headerError}=await supabaseClient.from("deviz_final_header").select("id_deviz_final, id_deviz_estimativ").in("id_deviz_final",devizIds);
+        if(headerError)console.warn("Devizul estimativ nu a putut fi citit:",headerError);
+        (headers||[]).forEach(header=>estimates.set(String(header.id_deviz_final),header.id_deviz_estimativ));
+      }
+    }catch(error){linksKnown=false;console.warn("Legătura cu Devizul Final nu a putut fi citită:",error)}
+  }
+  const vehicle=clientVehicleRows.find(row=>String(row.vehicleId)===String(vehicleId));
+  if(ids.length&&linksKnown&&access.importable&&vehicle?.plate){
+    try{
+      const{data,error}=await supabaseClient.rpc("list_deviz_final_importable_avansuri",{p_deviz_id:null,p_plate:vehicle.plate,p_vin:vehicle.vin||null});
+      if(error)throw error;
+      (data||[]).forEach(item=>importable.add(String(item.id)));
+    }catch(error){console.warn("Disponibilitatea la import nu a putut fi verificată:",error)}
+  }
+  return advance=>{
+    if(!linksKnown)return{state:"inaccessible"};
+    const line=links.get(String(advance.id));
+    if(line)return{state:"used",devizId:line.id_deviz_final,used:line.total,estimateId:estimates.get(String(line.id_deviz_final))};
+    if(advance.este_arhivat===true)return{state:"archived"};
+    return{state:importable.has(String(advance.id))?"available":"unverified"};
+  };
+}
+/* textul afișat pe fișa de avans */
+function advanceDevizText(info,total){
+  if(info?.state==="used")return[`Utilizat în ${formatVehicleEstimateId("final",info.devizId)}`,`utilizat ${formatMoney(info.used)}`,"disponibil "+formatMoney(0),info.estimateId?`deviz estimativ ${formatVehicleEstimateId("estimate",info.estimateId)}`:""].filter(Boolean).join(" · ");
+  if(info?.state==="available")return`Disponibil pentru import: ${formatMoney(total)}`;
+  if(info?.state==="archived")return"Arhivat · indisponibil pentru import";
+  if(info?.state==="inaccessible")return"Informație inaccesibilă (fără acces la liniile Devizului Final)";
+  return total>0?"Neverificat: disponibilitatea nu poate fi confirmată":"Neverificat: fără plăți";
+}
 
 /* starea achitată folosește marcajele deja existente, fără un câmp nou în schemă */
 function isRealAdvanceSettled(advance){
@@ -462,10 +537,12 @@ function realVisitCard(group,isActive){
   const advance=group.advances[0],payments=[...(advance.payments||[])].sort((a,b)=>new Date(b.data_platii||b.created_at||0)-new Date(a.data_platii||a.created_at||0));
   const total=realAdvanceTotal(advance),allArchived=advance.este_arhivat===true,settled=isRealAdvanceSettled(advance);
   const statusLabel=allArchived?"Arhivat":settled?"Achitat integral":total>0?"Avans încasat":"Fără plăți",statusTone=allArchived?"warning":settled?"paid":total>0?"advance":"";
+  /* avans legat de Deviz Final: insignă verde cu numărul devizului și fără „Adaugă plată” (baza refuză plata) */
+  const linkedDeviz=advance.deviz?.state==="used"?formatVehicleEstimateId("final",advance.deviz.devizId):"";
   const title=group.visit?.nr_fisa?`Fișa ${group.visit.nr_fisa} · AV-${advance.id}`:`Avans AV-${advance.id}`,expanded=expandedRealVisitKeys.has(group.key),noteExpanded=expandedRealAdvanceNotes.has(String(advance.id)),paymentLabel=payments.length===1?"1 plată":`${payments.length} plăți`;
   /* observația principală provine exclusiv din evidente_avansuri.observatii */
   const notes=String(advance.observatii||"").replace(/(^|\n)achitat (integral|total)(?=\n|$)/gi,"\n").trim();
-  return`<article class="cn-real-visit ${isActive?"is-active":""} ${allArchived?"is-archived":""}"><button type="button" class="cn-real-visit-summary" data-toggle-real-visit="${escapeHtml(group.key)}" aria-expanded="${expanded}"><span class="cn-real-visit-title"><strong>${escapeHtml(title)} · ${formatDate(group.date)}</strong><small>${formatMoney(total)} · ${paymentLabel} · ${statusLabel}</small></span><span class="cn-financial-status ${statusTone}">${statusLabel}</span><i data-lucide="chevron-down"></i></button><div class="cn-real-visit-details" ${expanded?"":"hidden"}>${notes?`<div class="cn-real-visit-note ${noteExpanded?"is-expanded":""}"><strong>Observații</strong><span class="cn-real-visit-note-text">${escapeHtml(notes)}</span><button type="button" class="cn-real-visit-note-toggle" data-toggle-real-advance-note="${escapeHtml(advance.id)}" aria-expanded="${noteExpanded}" hidden>${noteExpanded?"Vezi mai puțin":"Vezi mai mult"}</button></div>`:""}<div class="cn-payment-table-wrap"><table class="cn-payment-table"><thead><tr><th>Data</th><th>Metodă</th><th>Sumă</th></tr></thead><tbody>${payments.map(payment=>`<tr><td>${formatDateTime(payment.data_platii||payment.created_at)}</td><td>${escapeHtml(payment.metoda_plata||"—")}</td><td class="cn-money">${formatMoney(payment.suma)}</td></tr>`).join("")||'<tr><td colspan="3">Nicio plată.</td></tr>'}</tbody></table></div>${allArchived?"":`<div class="cn-real-visit-actions">${settled?"":`<button type="button" class="cn-button cn-button-small cn-button-settle" data-settle-real-advance="${escapeHtml(advance.id)}"><i data-lucide="circle-check-big"></i> Achită integral</button>`}<button type="button" class="cn-button cn-button-small cn-button-primary" data-add-real-payment="${escapeHtml(advance.id)}"><i data-lucide="plus"></i> Adaugă plată</button></div>`}</div></article>`;
+  return`<article class="cn-real-visit ${isActive?"is-active":""} ${allArchived?"is-archived":""}"><button type="button" class="cn-real-visit-summary" data-toggle-real-visit="${escapeHtml(group.key)}" aria-expanded="${expanded}"><span class="cn-real-visit-title"><strong>${escapeHtml(title)} · ${formatDate(group.date)}</strong><small>${formatMoney(total)} · ${paymentLabel} · ${statusLabel}</small></span><span class="cn-financial-status ${linkedDeviz?"paid":statusTone}">${linkedDeviz?`Deviz ${escapeHtml(linkedDeviz)}`:statusLabel}</span><i data-lucide="chevron-down"></i></button><div class="cn-real-visit-details" ${expanded?"":"hidden"}><div class="cn-advance-deviz is-${advance.deviz?.state||"unverified"}"><strong>Deviz Final</strong><span>${escapeHtml(advanceDevizText(advance.deviz,total))}</span></div>${notes?`<div class="cn-real-visit-note ${noteExpanded?"is-expanded":""}"><strong>Observații</strong><span class="cn-real-visit-note-text">${escapeHtml(notes)}</span><button type="button" class="cn-real-visit-note-toggle" data-toggle-real-advance-note="${escapeHtml(advance.id)}" aria-expanded="${noteExpanded}" hidden>${noteExpanded?"Vezi mai puțin":"Vezi mai mult"}</button></div>`:""}<div class="cn-payment-table-wrap"><table class="cn-payment-table"><thead><tr><th>Data</th><th>Metodă</th><th>Sumă</th></tr></thead><tbody>${payments.map(payment=>`<tr><td>${formatDateTime(payment.data_platii||payment.created_at)}</td><td>${escapeHtml(payment.metoda_plata||"—")}</td><td class="cn-money">${formatMoney(payment.suma)}</td></tr>`).join("")||'<tr><td colspan="3">Nicio plată.</td></tr>'}</tbody></table></div>${allArchived||linkedDeviz?"":`<div class="cn-real-visit-actions"><button type="button" class="cn-button cn-button-small cn-button-primary" data-add-real-payment="${escapeHtml(advance.id)}"><i data-lucide="plus"></i> Adaugă plată</button></div>`}</div></article>`;
 }
 
 /* afișează controlul de extindere numai când observația depășește cele trei rânduri vizibile */
@@ -757,8 +834,8 @@ function realNotificationChannels(row){
   const configured=new Set(realNotificationConfig?.channels||[]);
   return(row.channels||[]).filter(channel=>configured.has(channel)).map(channel=>({
     name:channel,
-    available:channel==="Email"?Boolean(row.email):Boolean(row.phone),
-    reason:channel==="Email"?"Lipsește emailul":"Lipsește telefonul"
+    available:channel==="Email"?Boolean(row.email):Boolean(notificationPhone(row)),
+    reason:channel==="Email"?"Lipsește emailul":row.phone?"Primul număr este invalid":"Lipsește telefonul"
   }));
 }
 
@@ -950,6 +1027,7 @@ async function saveRealVehicleDeadlines(vehicleId,form,existingRows){
 function openRealClientModal(row=null){
   realClientFormContext=row?{mode:"edit",clientId:row.clientId,vehicleId:row.vehicleId}:{mode:"create"};
   dom.clientForm.reset();
+  document.getElementById("extraPhones").replaceChildren();
   const editing=Boolean(row),vehicleSection=document.getElementById("vehicleFormSection");
   const deadlinesSection=document.getElementById("vehicleDeadlinesSection");
   vehicleSection.hidden=false;
@@ -961,6 +1039,7 @@ function openRealClientModal(row=null){
   if(row){
     dom.clientForm.elements.name.value=row.name||"";
     dom.clientForm.elements.phone.value=row.phone||"";
+    (row.phones||[]).slice(1).forEach(item=>addPhoneField(item));
     dom.clientForm.elements.email.value=row.email||"";
     dom.clientForm.elements.notes.value=row.notes||"";
     dom.clientForm.elements.marca_model.value=row.makeModel||"";
@@ -1035,11 +1114,69 @@ async function createRealClientMaster(payload){
 }
 
 /* salvează în Supabase clientul și vehiculul selectat, apoi recitește lista */
+/* câmp pentru un telefon secundar; cele existente își păstrează id-ul contactului */
+function addPhoneField(contact){
+  const label=document.createElement("label"),title=document.createElement("span"),input=document.createElement("input");
+  label.className="cn-field";title.textContent="Telefon secundar";
+  input.name="extra_phone";input.type="tel";input.value=contact?.value||"";
+  if(contact){input.dataset.contactId=String(contact.id);input.dataset.original=contact.value}
+  /* buton de eliminare: un număr nesalvat dispare; unul existent este golit și se șterge la salvare */
+  const field=document.createElement("div"),remove=document.createElement("button");
+  field.className="cn-phone-field";
+  remove.type="button";remove.className="cn-button cn-button-small cn-remove-phone";remove.textContent="×";
+  remove.title="Elimină telefonul";remove.setAttribute("aria-label","Elimină telefonul secundar");
+  remove.addEventListener("click",()=>{if(input.dataset.contactId){input.value="";field.hidden=true}else field.remove()});
+  label.append(title,input);field.append(label,remove);document.getElementById("extraPhones").append(field);
+  return input;
+}
+/* se verifică înaintea oricărei scrieri; telefoanele secundare sunt opționale */
+function validatePhoneFields(form){
+  const extras=[...form.querySelectorAll('input[name="extra_phone"]')];
+  if(!form.elements.phone.value.trim()&&extras.some(input=>input.value.trim()))throw new Error("Completează telefonul principal înaintea celui secundar.");
+  return extras;
+}
+const phoneDigits=value=>String(value||"").replace(/\D/g,"");
+/* telefoanele secundare rămân rânduri separate în clienti_contacte, fără a atinge principalul */
+async function saveSecondaryPhones(clientId,form,extras){
+  const used=new Set([form.elements.phone.value,...extras.filter(input=>input.dataset.contactId).map(input=>input.value)].map(phoneDigits));
+  for(const input of extras){
+    const value=input.value.trim(),id=input.dataset.contactId;
+    if(id&&!value){
+      /* câmp golit sau eliminat: funcția din baza de date șterge numai un secundar și scrie auditul */
+      const{error}=await supabaseClient.rpc("delete_secondary_phone",{p_client_id:Number(clientId),p_contact_id:Number(id)});
+      if(error)throw error.code==="PGRST202"?new Error("Celelalte date au fost salvate, dar ștergerea telefonului nu este încă activată în baza de date."):error;
+      input.closest(".cn-phone-field").remove();
+    }else if(id){
+      if(value===input.dataset.original)continue;
+      const{data,error}=await supabaseClient.from("clienti_contacte").update({valoare:value,updated_at:new Date().toISOString()}).eq("id",id).eq("client_id",clientId).select("id").single();
+      if(error)throw error;if(!data?.id)throw new Error("Telefonul secundar nu a fost actualizat.");
+      await logCnPhoneAudit("UPDATE",clientId,data.id);
+    }else if(value&&!used.has(phoneDigits(value))){
+      used.add(phoneDigits(value));
+      const{data,error}=await supabaseClient.from("clienti_contacte").insert({client_id:clientId,tip:"telefon",valoare:value,este_principal:false,eticheta:"Secundar"}).select("id").single();
+      if(error)throw error;if(!data?.id)throw new Error("Telefonul secundar nu a fost creat.");
+      /* la o reîncercare după o eroare, numărul deja creat nu se mai inserează a doua oară */
+      input.dataset.contactId=String(data.id);input.dataset.original=value;
+      await logCnPhoneAudit("CREATE",clientId,data.id);
+    }
+  }
+}
+/* evenimentul nu copiază numărul de telefon */
+async function logCnPhoneAudit(actiune,clientId,contactId){
+  try{
+    const{data}=await supabaseClient.auth.getSession(),user=data?.session?.user;
+    if(!user?.id)return;
+    const{data:profile}=await supabaseClient.from("auth_profiles").select("porecla").eq("id",user.id).maybeSingle();
+    const code=clientVehicleRows.find(row=>String(row.clientId)===String(clientId))?.code||`#${clientId}`;
+    await window.addAuditLog({modul:"Clienți & Notificări",actiune,descriere:`${actiune==="CREATE"?"A adăugat":"A modificat"} un telefon secundar la clientul ${code}`,entitate:"contact_client",entitate_id:String(contactId),user_id:user.id,user_name:profile?.porecla||user.email||""});
+  }catch(error){console.error("Evenimentul de audit nu a fost salvat:",error)}
+}
 async function saveRealClientForm(form,button){
   const channels=[...form.querySelectorAll('[name="channels"]:checked')].map(input=>input.value),timing=[...form.querySelectorAll('[name="timing"]:checked')].map(input=>Number(input.value));
   const preferences={notes:form.elements.notes.value.trim(),channels,consent:form.elements.consent.checked,timing};
   const vehiclePayload=realVehiclePayload(form),context=realClientFormContext;
   if(context.mode==="edit"&&context.deadlinesLoaded!==true)throw new Error("Așteaptă încărcarea termenelor vehiculului înainte de salvare.");
+  const extraPhones=validatePhoneFields(form);
   await validateRealVehicleIdentity(vehiclePayload.nr_inmatriculare,vehiclePayload.serie_vin,context.mode==="edit"?context.vehicleId:null);
   button.disabled=true;button.textContent="Se salvează...";
   if(context.mode==="edit"){
@@ -1050,6 +1187,7 @@ async function saveRealClientForm(form,button){
     const{data:updatedVehicle,error:vehicleError}=await supabaseClient.from("clienti_vehicule").update({...vehiclePayload,updated_at:new Date().toISOString()}).eq("id",context.vehicleId).eq("client_id",context.clientId).select("id").single();
     if(vehicleError)throw vehicleError;if(!updatedVehicle?.id)throw new Error("Vehiculul nu a fost actualizat.");
     await Promise.all([saveRealPrimaryContact(context.clientId,"telefon",form.elements.phone.value.trim()),saveRealPrimaryContact(context.clientId,"email",form.elements.email.value.trim())]);
+    await saveSecondaryPhones(context.clientId,form,extraPhones);
     await saveRealVehicleDeadlines(context.vehicleId,form,context.deadlines||[]);
     /* preferințele salvate se aplică tuturor programărilor active ale clientului */
     await cancelIneligibleClientNotifications(context.clientId);
@@ -1060,6 +1198,8 @@ async function saveRealClientForm(form,button){
     const{data:createdVehicle,error:vehicleError}=await supabaseClient.from("clienti_vehicule").insert({...vehiclePayload,client_id:createdClient.id}).select("id").single();
     if(vehicleError)throw vehicleError;if(!createdVehicle?.id)throw new Error("Vehiculul nu a fost creat.");
     selectedRealVehicleId=createdVehicle.id;
+    /* după vehicul: o eroare aici nu lasă clientul fără mașină */
+    await saveSecondaryPhones(createdClient.id,form,extraPhones);
   }
   closeModal(dom.clientModal);realClientFormContext=null;await loadClientVehicleRows();showToast(context.mode==="edit"?"Datele clientului au fost actualizate.":"Clientul și primul vehicul au fost adăugate.");
 }
@@ -1186,10 +1326,14 @@ async function saveRealPayment(event){
     await refreshRealVehicleAdvances(context.vehicleId,context.advanceId);
     showToast("Plata a fost adăugată.");
   }catch(error){
-    console.error("Plata nu a putut fi salvată:",error);showToast("Plata nu a putut fi salvată.");
+    console.error("Plata nu a putut fi salvată:",error);
+    /* PT409: baza de date a blocat plata; mesajul ei este afișat și fișa este reîncărcată */
+    if(error?.code==="PT409"){showToast(error.message);closeModal(dom.paymentModal);realPaymentFormContext=null;await refreshRealVehicleAdvances(context.vehicleId,context.advanceId)}
+    else showToast("Plata nu a putut fi salvată.");
   }finally{button.disabled=false;button.textContent="Salvează plata"}
 }
 
+/* SCOS DIN INTERFAȚĂ la 31.12.2026: nu înregistra nicio plată. Codul rămâne, fără buton. */
 /* marchează exclusiv avansul ales, păstrând observațiile și celelalte intrări intacte */
 async function settleRealAdvanceEntry(advanceId,button){
   const vehicleId=selectedRealVehicleId,key=String(vehicleId),advance=(realAdvancesByVehicle.get(key)||[]).find(item=>String(item.id)===String(advanceId));
@@ -1455,7 +1599,7 @@ async function showAutomationSettings(){
 document.addEventListener("click",event=>{
   /* copierea din cardul unui vehicul nu schimbă selecția și nu rerandează dosarul */
   const copyValue=event.target.closest("[data-copy-value]");
-  if(copyValue&&dom.drawer.contains(copyValue)){event.preventDefault();void copyDossierValue(copyValue);return}
+  if(copyValue&&(dom.drawer.contains(copyValue)||dom.table.contains(copyValue))){event.preventDefault();void copyDossierValue(copyValue);return}
   const notificationPreview=event.target.closest("[data-preview-real-notification]");
   if(notificationPreview){previewRealNotification(notificationPreview.dataset.previewRealNotification,notificationPreview.dataset.previewThreshold??null);return}
   const clearDeadline=event.target.closest("[data-clear-standard-deadline]");
@@ -1480,6 +1624,7 @@ document.addEventListener("click",event=>{
   if(realPayment){openRealPaymentForm(realPayment.dataset.addRealPayment);return}
   const settleEntry=event.target.closest("[data-settle-real-advance]");
   if(settleEntry){settleRealAdvanceEntry(settleEntry.dataset.settleRealAdvance,settleEntry);return}
+  if(event.target.closest("#addPhoneBtn")){addPhoneField().focus();return}
   /* închiderea modalelor, paginarea și filele folosesc aceeași delegare */
   const close=event.target.closest("[data-close-modal]");
   if(close){closeModal(document.getElementById(close.dataset.closeModal));return}

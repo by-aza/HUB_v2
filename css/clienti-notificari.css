@@ -56,7 +56,7 @@
 .cn-dossier-activity{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}.cn-dossier-activity:empty{display:none}
 .cn-general-deadlines .cn-card-header{margin-bottom:5px}.cn-general-deadline-list{display:grid;gap:2px}.cn-general-deadline{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--line)}.cn-general-deadline:last-child{border-bottom:0}.cn-general-deadline strong{font-size:10px}.cn-general-deadline span{color:#cbd0d8;font:700 10px/1.2 "JetBrains Mono",monospace}
 /* tabelul plăților din dosarul real */
-.cn-payment-table-wrap{overflow:auto;border-top:1px solid var(--line)}.cn-payment-table{width:100%;min-width:650px;border-collapse:collapse}.cn-payment-table th,.cn-payment-table td{padding:8px 11px;border-bottom:1px solid var(--line);text-align:left}.cn-payment-table th{color:var(--muted);font-size:9px;text-transform:uppercase}.cn-payment-table th:last-child,.cn-payment-table td:last-child{text-align:right}.cn-empty-card{padding:28px;text-align:center;color:var(--muted);border:1px dashed var(--line2);border-radius:10px}
+.cn-payment-table-wrap{overflow:auto;border-top:1px solid var(--line)}.cn-payment-table{width:100%;border-collapse:collapse}/* fără lățime minimă: suma rămâne în panou */.cn-payment-table th,.cn-payment-table td{padding:8px 11px;border-bottom:1px solid var(--line);text-align:left}.cn-payment-table th{color:var(--muted);font-size:9px;text-transform:uppercase}.cn-payment-table th:last-child,.cn-payment-table td:last-child{text-align:right;white-space:nowrap}.cn-empty-card{padding:28px;text-align:center;color:var(--muted);border:1px dashed var(--line2);border-radius:10px}
 /* sumarul real și indicatorii fiecărei fișe păstrează valorile financiare lizibile în dosar */
 .cn-real-advance-summary,.cn-real-advance-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.cn-real-advance-summary span,.cn-real-advance-metrics span{display:grid;gap:3px;padding:8px;border:1px solid var(--line);border-radius:8px;background:#181b22;color:var(--muted);font-size:9px;text-transform:uppercase}.cn-real-advance-summary strong,.cn-real-advance-metrics strong{color:var(--text);font-size:13px;text-transform:none}.cn-real-advance-metrics{padding:0 12px 11px}.cn-real-advance-metrics small{color:var(--muted);font-size:8px;text-transform:none}.cn-advance-details{display:grid;gap:3px;margin:0 12px 11px;padding:8px;border-left:2px solid var(--cyan);background:#181b22}.cn-advance-details strong{font-size:9px;text-transform:uppercase;color:var(--muted)}.cn-advance-details span{color:#cbd0d8}.cn-real-advances-error{color:#ff9aa4;border-color:rgba(239,71,87,.35)}
 /* lista compactă separă fiecare vizită service și păstrează o singură intrare deschisă la cererea utilizatorului */
@@ -144,3 +144,11 @@
 .cn-part-source{display:inline-block;padding:2px 5px;border:1px solid var(--line);border-radius:5px;color:var(--muted);font-size:8px;font-weight:800;vertical-align:middle;white-space:nowrap}
 /* cantitatea alocată este o valoare din factură, independentă de statusurile SH */
 .cn-part-quantity{color:var(--text);font-size:10px;white-space:nowrap}
+/* telefoane pe același rând; trec pe rândul următor numai dacă nu încap */
+.cn-phone-list{white-space:normal}.cn-phone-list .cn-copy-value{display:inline-block;white-space:nowrap}
+/* butonul de adăugare a unui telefon și legătura avansului cu Devizul Final */
+.cn-add-phone{margin-top:8px}#extraPhones:not(:empty){margin-top:8px}
+/* câmp de telefon secundar cu butonul de eliminare alături */
+.cn-phone-field{display:flex;align-items:flex-end;gap:6px;min-width:0}.cn-phone-field[hidden]{display:none}
+.cn-phone-field .cn-field{flex:1;min-width:0}
+.cn-advance-deviz{display:flex;flex-wrap:wrap;gap:4px 8px;padding:8px 12px;font-size:12px}.cn-advance-deviz span{color:var(--muted)}.cn-advance-deviz.is-available span{color:var(--teal,#2dd4cf)}

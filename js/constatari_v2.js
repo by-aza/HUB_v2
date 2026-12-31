@@ -790,6 +790,22 @@ function normalizeCnPhone(value) {
   return digits.startsWith("00") ? digits.slice(2) : digits;
 }
 
+/* același număr scris cu 0 sau cu prefixul 40 */
+const cnPhoneKey = (value) => {
+  const digits = normalizeCnPhone(value);
+  return digits.startsWith("40") && digits.length === 11 ? "0" + digits.slice(2) : digits;
+};
+/* numerele dintr-un contact, inclusiv dintr-un câmp vechi de forma „a / b” */
+const cnPhoneParts = (value) => String(value || "").split(/[\/;,]/).map(cnPhoneKey).filter(Boolean);
+/* numărul există deja la client ca secundar sau într-un câmp combinat: principalul nu se suprascrie */
+function cnPhoneMustKeepPrimary(contacts, phone) {
+  const key = cnPhoneKey(phone);
+  return (contacts || []).some((contact) => {
+    const parts = cnPhoneParts(contact.valoare);
+    return parts.includes(key) && (contact.este_principal !== true || parts.length > 1);
+  });
+}
+
 /* citește toate paginile necesare pentru comparații normalizate în browser */
 async function fetchAllCnRows(table, columns) {
   const pageSize = 1000;
@@ -1171,6 +1187,16 @@ async function syncLinkedConstatareToCn(linkedCar, payload) {
       .limit(1)
       .maybeSingle();
     if (principalError) throw principalError;
+    const { data: knownPhones, error: knownPhonesError } = await supabaseClient
+      .from("clienti_contacte")
+      .select("id, valoare, este_principal")
+      .eq("client_id", clientId)
+      .eq("tip", "telefon");
+    if (knownPhonesError) throw knownPhonesError;
+    /* un principal identic rămâne pe fluxul obișnuit; altfel un număr deja cunoscut nu schimbă nimic */
+    const keepPrimary = Boolean(principal)
+      && normalizeCnPhone(principal.valoare) !== normalizedPhone
+      && cnPhoneMustKeepPrimary(knownPhones, requestedPhone);
     let phoneAction = "NONE";
     console.log("[C&N sync telefon]", {
       client_id: clientId,
@@ -1179,7 +1205,9 @@ async function syncLinkedConstatareToCn(linkedCar, payload) {
       actiune: phoneAction,
     });
 
-    if (principal) {
+    if (keepPrimary) {
+      phoneAction = "KEEP_PRIMARY";
+    } else if (principal) {
       if (normalizeCnPhone(principal.valoare) !== normalizedPhone) {
         await updateCnRow("clienti_contacte", principal.id, {
           valoare: requestedPhone,
@@ -1243,7 +1271,7 @@ async function syncLinkedConstatareToCn(linkedCar, payload) {
       telefon_cn_gasit: verifiedPhone?.valoare || null,
       actiune: phoneAction,
     });
-    if (normalizeCnPhone(verifiedPhone?.valoare) !== normalizedPhone) {
+    if (!keepPrimary && normalizeCnPhone(verifiedPhone?.valoare) !== normalizedPhone) {
       throw new Error(
         "Telefonul principal C&N nu corespunde telefonului din constatare după sincronizare.",
       );
@@ -2986,8 +3014,16 @@ function renderDetail() {
             telefon_cn_gasit: savedPhone?.valoare || null,
             actiune: "VERIFY_FINAL",
           });
+          const { data: allPhones, error: allPhonesError } = await supabaseClient
+            .from("clienti_contacte")
+            .select("id, valoare, este_principal")
+            .eq("client_id", linkedCar.clientId)
+            .eq("tip", "telefon");
+          if (allPhonesError) throw allPhonesError;
+          /* fișa poate purta un număr secundar al clientului */
           if (
             normalizeCnPhone(savedConstatare?.telefon) !== normalizeCnPhone(savedPhone?.valoare)
+            && !cnPhoneMustKeepPrimary(allPhones, savedConstatare?.telefon)
           ) {
             throw new Error(
               "Telefonul salvat în constatare diferă de telefonul principal C&N.",
