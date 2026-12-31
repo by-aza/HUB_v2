@@ -10,6 +10,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="/js/audit.js"></script>
+    <script src="/js/audit-view.js"></script> <!-- etichete, rezumate și filtre Audit Log -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -552,6 +553,60 @@
             height: 37px;
             padding-top: 0.35rem;
             padding-bottom: 0.35rem;
+        }
+        /* tabel compact: coloane fixe, Descriere ocupă restul și se rupe pe mai multe rânduri */
+        #sectiune-audit-log .audit-col-date { width: 9rem; }
+        #sectiune-audit-log .audit-col-user { width: 7.5rem; }
+        #sectiune-audit-log .audit-col-module { width: 11rem; }
+        #sectiune-audit-log .audit-col-action { width: 11.5rem; }
+        #sectiune-audit-log table { table-layout: fixed; width: 100%; font-size: 0.8125rem; line-height: 1.15rem; }
+        #sectiune-audit-log thead th { padding: 0.5rem 0.625rem; }
+        #sectiune-audit-log #audit-log-body td { padding: 0.3rem 0.625rem; vertical-align: top; overflow-wrap: anywhere; }
+        #sectiune-audit-log #audit-log-body td:first-child { white-space: nowrap; }
+        #sectiune-audit-log #audit-log-body td[colspan] { padding: 2rem 0.625rem; white-space: normal; }
+        #sectiune-audit-log .audit-desc { display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; }
+        #sectiune-audit-log .audit-desc-text { flex: 1; min-width: 0; }
+        /* text care are informații suplimentare la trecerea cu mouse-ul */
+        #sectiune-audit-log [data-audit-tip] { cursor: help; text-decoration: underline dotted rgba(148, 163, 184, 0.6); text-underline-offset: 3px; }
+        /* tooltip imediat, în afara zonei cu derulare ca să nu fie tăiat */
+        #audit-tooltip { position: fixed; z-index: 60; max-width: min(36rem, calc(100vw - 1rem)); max-height: 50vh; overflow: hidden; pointer-events: none; border: 1px solid var(--border-strong); border-radius: 8px; background: #0f172a; color: #e2e8f0; padding: 0.4rem 0.6rem; font-size: 0.75rem; line-height: 1.1rem; overflow-wrap: anywhere; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
+        /* butonul de detalii tehnice */
+        #sectiune-audit-log .audit-detail-btn { flex: none; border: 1px solid var(--border-strong); border-radius: 6px; padding: 0 0.4rem; font: 700 0.7rem/1.1rem "JetBrains Mono", monospace; color: var(--muted); cursor: pointer; }
+        #sectiune-audit-log .audit-detail-btn:hover { color: var(--accent); border-color: var(--accent); }
+        /* culori discrete pentru tipul acțiunii */
+        #sectiune-audit-log .audit-tone-ok { color: #86efac; }
+        #sectiune-audit-log .audit-tone-change { color: #fde68a; }
+        #sectiune-audit-log .audit-tone-delete { color: #fda4af; }
+        #sectiune-audit-log .audit-tone-error { color: #fdba74; }
+        #sectiune-audit-log .audit-tone-ai { color: #d8b4fe; }
+        #sectiune-audit-log .audit-tone-neutral { color: #cbd5e1; }
+        /* bara de paginare și comutatorul evenimentelor tehnice */
+        #sectiune-audit-log .audit-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.4rem 0.75rem; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--muted); }
+        #sectiune-audit-log .audit-pager label { display: flex; align-items: center; gap: 0.4rem; }
+        #sectiune-audit-log .audit-pager select, #sectiune-audit-log .audit-pager button { border: 1px solid var(--border-strong); border-radius: 8px; background: rgba(2, 6, 23, 0.7); color: var(--text); padding: 0.2rem 0.6rem; }
+        #sectiune-audit-log .audit-pager button:disabled { opacity: 0.4; cursor: default; }
+        #sectiune-audit-log .admin-table-panel { display: flex; flex-direction: column; }
+        #sectiune-audit-log .admin-table-scroll { flex: 1; min-height: 0; }
+        /* fereastra cu detaliile tehnice ale unui eveniment */
+        #audit-detail-modal .audit-detail-box { width: min(100%, clamp(900px, 65vw, 1600px)); max-height: 90vh; max-height: 90dvh; display: flex; flex-direction: column; }
+        #audit-detail-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.15rem 0.75rem; font-size: 0.75rem; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; flex: 0 1 auto; min-height: 3rem; }
+        #audit-detail-payload { flex: 1; min-height: 6rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 500 0.75rem/1.15rem "JetBrains Mono", monospace; }
+        /* ecrane medii: coloane mai înguste, ca Descriere să rămână lizibilă */
+        @media (min-width: 768px) and (max-width: 1439px) {
+            #sectiune-audit-log .audit-col-date { width: 8.5rem; }
+            #sectiune-audit-log .audit-col-user { width: 5.5rem; }
+            #sectiune-audit-log .audit-col-module { width: 7.5rem; }
+            #sectiune-audit-log .audit-col-action { width: 8rem; }
+            #sectiune-audit-log #audit-log-body td:first-child { white-space: normal; }
+        }
+        /* ecrane înguste cu meniu lateral: data și ora pe două rânduri, spațiere redusă */
+        @media (min-width: 768px) and (max-width: 1199px) {
+            #sectiune-audit-log .audit-col-date { width: 5.75rem; }
+            #sectiune-audit-log .audit-col-user { width: 5.5rem; }
+            #sectiune-audit-log .audit-col-module { width: 6.25rem; }
+            #sectiune-audit-log .audit-col-action { width: 6.25rem; }
+            #sectiune-audit-log thead th, #sectiune-audit-log #audit-log-body td { padding-left: 0.35rem; padding-right: 0.35rem; }
+            #sectiune-audit-log thead th { letter-spacing: 0; }
         }
         @media (min-width: 700px) and (max-width: 1279px) {
             #sectiune-audit-log .audit-filter-grid {
@@ -1374,6 +1429,16 @@
             grid-column: 1 / -1;
             grid-row: 1;
             text-align: center;
+          }
+
+          #sectiune-audit-log #audit-log-body td,
+          #sectiune-audit-log .audit-desc-text {
+            white-space: normal;
+            overflow: visible;
+          }
+
+          #sectiune-audit-log .audit-desc {
+            align-items: flex-start;
           }
 
           #sectiune-useri > div {
@@ -2216,8 +2281,24 @@
             </div>
 
             <!-- ===== AUDIT LOG ===== -->
+            <div id="audit-tooltip" role="tooltip" hidden></div>
+            <!-- detalii tehnice ale unui eveniment Audit -->
+            <div id="audit-detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 p-4" role="dialog" aria-modal="true" aria-labelledby="audit-detail-title">
+                <div class="glass-panel audit-detail-box gap-3 p-4">
+                    <div class="flex items-center justify-between gap-3">
+                        <h3 id="audit-detail-title" class="text-lg font-bold text-slate-100">Detalii tehnice</h3>
+                        <div class="flex gap-2">
+                            <button id="audit-detail-copy" type="button" class="rounded-xl bg-cyan-600 hover:bg-cyan-500 px-3 py-1.5 text-sm font-semibold text-white">Copiază</button>
+                            <button id="audit-detail-close" type="button" class="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-sm font-semibold text-slate-100">Închide</button>
+                        </div>
+                    </div>
+                    <dl id="audit-detail-meta" class="text-slate-300"></dl>
+                    <pre id="audit-detail-payload" class="rounded-xl border border-slate-700 bg-slate-950/70 p-3 text-slate-200"></pre>
+                </div>
+            </div>
+
             <div id="sectiune-audit-log" class="admin-page hidden admin-fixed-section">
-                <div class="w-full max-w-7xl mx-auto admin-fixed-shell gap-5">
+                <div class="w-full admin-fixed-shell gap-5">
                     <div class="glass-panel p-4 flex-shrink-0 audit-filters-panel">
                         <div>
                             <h2 class="text-2xl font-bold text-slate-100">Audit Log</h2>
@@ -2228,28 +2309,12 @@
                                 <span class="mb-1 block text-xs uppercase tracking-[0.2em] text-slate-500">Modul</span>
                                 <select id="audit-filter-module" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none">
                                     <option value="">Toate</option>
-                                    <option value="Autentificare">Autentificare</option>
-                                    <option value="Deviz Estimativ">Deviz Estimativ</option>
-                                    <option value="Deviz Final">Deviz Final</option>
-                                    <option value="Consumabile">Consumabile</option>
-                                    <option value="AWB">AWB</option>
-                                    <option value="Avansuri">Avansuri</option>
-                                    <option value="Flotă">Flotă</option>
-                                    <option value="Detailing">Detailing</option>
-                                    <option value="Constatări">Constatări</option>
                                 </select>
                             </label>
                             <label class="text-sm text-slate-300">
                                 <span class="mb-1 block text-xs uppercase tracking-[0.2em] text-slate-500">Acțiune</span>
                                 <select id="audit-filter-action" class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none">
                                     <option value="">Toate</option>
-                                    <option value="CREATE">CREATE</option>
-                                    <option value="UPDATE">UPDATE</option>
-                                    <option value="DELETE">DELETE</option>
-                                    <option value="LOGIN">LOGIN</option>
-                                    <option value="LOGOUT">LOGOUT</option>
-                                    <option value="PRINT">PRINT</option>
-                                    <option value="EXPORT">EXPORT</option>
                                 </select>
                             </label>
                             <label class="text-sm text-slate-300">
@@ -2279,6 +2344,8 @@
                     <div class="glass-panel admin-table-panel overflow-hidden">
                         <div class="admin-table-scroll">
                             <table class="min-w-full text-sm text-slate-200">
+                                <!-- lățimile coloanelor; Descriere ocupă restul -->
+                                <colgroup><col class="audit-col-date"><col class="audit-col-user"><col class="audit-col-module"><col class="audit-col-action"><col></colgroup>
                                 <thead class="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wider text-slate-400">
                                     <tr>
                                         <th class="px-4 py-3 text-left">Data</th>
@@ -2294,6 +2361,18 @@
                                     </tr>
                                 </tbody>
                             </table>
+                        </div>
+                        <!-- paginare pe server și evenimente tehnice -->
+                        <div class="audit-pager">
+                            <label><input type="checkbox" id="audit-show-technical" class="rounded border-slate-600 bg-slate-900"> Arată evenimentele tehnice</label>
+                            <span id="audit-page-info" aria-live="polite"></span>
+                            <div class="flex items-center gap-2">
+                                <label>Pe pagină
+                                    <select id="audit-page-size"><option value="50" selected>50</option><option value="100">100</option><option value="200">200</option></select>
+                                </label>
+                                <button id="audit-prev-page" type="button" disabled>‹ Înapoi</button>
+                                <button id="audit-next-page" type="button" disabled>Înainte ›</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -5125,6 +5204,7 @@
                     const input = document.getElementById(id);
                     if (input) input.value = '';
                 });
+                document.getElementById('audit-show-technical').checked = false;
                 await loadAuditLogs();
                 return;
             }
@@ -5701,33 +5781,8 @@
             return getAuditUserDisplayName(profile) || getAuditRowUserFallback(row);
         }
 
-        function normalizeAuditText(value) {
-            return String(value ?? '')
-                .normalize('NFD')
-                .replace(/[\u0300-\u036f]/g, '')
-                .toLowerCase()
-                .replace(/[_-]+/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
-        }
-
-        function auditModuleMatches(rowModule, selectedModule) {
-            if (!selectedModule) return true;
-            const normalizedModule = normalizeAuditText(rowModule);
-            const normalizedSelected = normalizeAuditText(selectedModule);
-            const aliases = {
-                autentificare: ['autentificare', 'auth', 'login'],
-                'deviz estimativ': ['deviz estimativ', 'devize estimative', 'estimativ'],
-                'deviz final': ['deviz final', 'devize finale', 'final'],
-                consumabile: ['consumabile', 'stoc', 'magazie'],
-                awb: ['awb'],
-                avansuri: ['avansuri', 'avans'],
-                flota: ['flota', 'fleet'],
-                detailing: ['detailing'],
-                constatari: ['constatari', 'constatare']
-            };
-            return (aliases[normalizedSelected] || [normalizedSelected]).some((alias) => normalizedModule.includes(alias));
-        }
+        /* starea paginării; `anchor` fixează capătul listei ca evenimentele noi să nu mute paginile */
+        const auditState = { page: 0, anchor: null, total: 0, request: 0, rows: [], plates: new Map(), ep: { lines: new Map(), allocations: new Map() }, facts: new Map(), copyText: '' };
 
         function getAuditFilters() {
             return {
@@ -5736,8 +5791,18 @@
                 userId: document.getElementById('audit-filter-user')?.value || '',
                 from: document.getElementById('audit-filter-from')?.value || '',
                 to: document.getElementById('audit-filter-to')?.value || '',
-                search: normalizeAuditText(document.getElementById('audit-filter-search')?.value || '')
+                search: document.getElementById('audit-filter-search')?.value || '',
+                technical: Boolean(document.getElementById('audit-show-technical')?.checked)
             };
+        }
+
+        /* opțiunile de modul și acțiune vin din inventarul comun */
+        function populateAuditStaticFilters() {
+            [['audit-filter-module', HubAuditView.MODULES], ['audit-filter-action', HubAuditView.ACTIONS]].forEach(([id, items]) => {
+                const select = document.getElementById(id);
+                if (!select || select.options.length > 1) return;
+                items.forEach(([label]) => select.add(new Option(label, label)));
+            });
         }
 
         async function loadAuditProfiles() {
@@ -5770,61 +5835,20 @@
             }
         }
 
-        function auditUserMatches(row, selectedUserId) {
-            if (!selectedUserId) return true;
-            const profile = auditProfilesById.get(String(selectedUserId));
-            if (String(row.user_id || '') === String(selectedUserId)) return true;
-            if (!profile) return false;
-
-            const rowUser = normalizeAuditText(getAuditRowUserFallback(row));
-            const profileValues = [
-                getAuditUserDisplayName(profile),
-                profile.porecla,
-                profile.prenume,
-                [profile.nume, profile.prenume].filter(Boolean).join(' '),
-                profile.email,
-                profile.id
-            ].map(normalizeAuditText).filter(Boolean);
-
-            return profileValues.some((value) => rowUser === value || rowUser.includes(value));
-        }
-
-        // Filtrează înregistrările Audit după criteriile selectate
-        function filterAuditRows(rows) {
-            const filters = getAuditFilters();
-            const fromTime = filters.from ? new Date(`${filters.from}T00:00:00`).getTime() : null;
-            const toTime = filters.to ? new Date(`${filters.to}T23:59:59.999`).getTime() : null;
-
-            return rows.filter((row) => {
-                const modul = row.modul ?? row.module ?? '—';
-                const actiune = row.actiune ?? row.action ?? '—';
-                const descriere = row.descriere ?? row.description ?? '—';
-                const rowTime = row.created_at ? new Date(row.created_at).getTime() : null;
-
-                if (!auditModuleMatches(modul, filters.module)) return false;
-                if (filters.action && String(actiune || '').toUpperCase() !== filters.action) return false;
-                if (!auditUserMatches(row, filters.userId)) return false;
-                if (fromTime && (!rowTime || rowTime < fromTime)) return false;
-                if (toTime && (!rowTime || rowTime > toTime)) return false;
-
-                if (filters.search) {
-                    const haystack = normalizeAuditText([
-                        formatAuditLogDate(row.created_at),
-                        getAuditRowUserName(row),
-                        modul,
-                        actiune,
-                        descriere
-                    ].join(' '));
-                    if (!haystack.includes(filters.search)) return false;
-                }
-
-                return true;
-            });
+        /* numele sub care un cont poate apărea în evenimentele vechi fără user_id */
+        function getAuditSearchProfiles() {
+            return auditProfiles.map((profile) => ({
+                id: String(profile.id),
+                name: getAuditUserDisplayName(profile),
+                names: [...new Set([getAuditUserDisplayName(profile), profile.porecla, profile.prenume,
+                    [profile.nume, profile.prenume].filter(Boolean).join(' '), profile.email].filter(Boolean))]
+            }));
         }
 
         function renderAuditRows(rows) {
             const tbody = document.getElementById('audit-log-body');
             if (!tbody) return;
+            hideAuditTooltip();
 
             if (!rows.length) {
                 tbody.innerHTML = `
@@ -5835,27 +5859,97 @@
                 return;
             }
 
-            tbody.innerHTML = rows.map((row) => {
+            tbody.innerHTML = rows.map((row, index) => {
                 const utilizator = getAuditRowUserName(row);
-                const modul = row.modul ?? row.module ?? '—';
-                const actiune = row.actiune ?? row.action ?? '—';
-                const descriere = row.descriere ?? row.description ?? '—';
+                const modul = row.view?.module || HubAuditView.moduleLabel(row.modul);
+                const actiune = row.view?.action || HubAuditView.actionLabel(row.actiune);
+                const tone = row.view?.kind === 'dublura' ? 'neutral'
+                    : row.view?.kind === 'deviz' && actiune === 'Creare' ? 'ok' : HubAuditView.actionTone(row.modul, row.actiune);
+                /* Constatări: numărul auto aldin; „(actual)” = citit din fișa de acum, nu la momentul evenimentului */
+                const car = HubAuditView.constatareParts(row, auditState.plates);
+                const descriere = car
+                    ? [car.plate ? `${car.plate}${car.source === 'current' ? ' (actual)' : ''}` : '', `${car.plate ? '' : 'Constatare '}#${car.id}`, car.text].filter(Boolean).join(' · ')
+                    : HubAuditView.describe(row, auditState.ep);
+                /* tooltip numai dacă rândul rezumă: lista completă diferă de textul afișat */
+                const complet = car ? descriere : HubAuditView.describe(row, { ...auditState.ep, full: true });
+                const tip = complet !== descriere ? ` data-audit-tip="${escapeHtml(complet)}" tabindex="0"` : '';
+                const descriereHtml = car?.plate
+                    ? `<strong class="text-slate-100">${escapeHtml(car.plate)}</strong>${car.source === 'current' ? ' <span class="text-slate-500" data-audit-tip="Număr citit din fișa actuală, nu la momentul evenimentului" tabindex="0">(actual)</span>' : ''}${escapeHtml(` · #${car.id} · ${car.text}`)}`
+                    : escapeHtml(descriere);
                 return `
                     <tr class="hover:bg-slate-800/40 transition-colors">
-                        <td class="px-4 py-3 text-slate-300">${escapeHtml(formatAuditLogDate(row.created_at))}</td>
-                        <td class="px-4 py-3 text-slate-100">${escapeHtml(utilizator)}</td>
-                        <td class="px-4 py-3 text-slate-300">${escapeHtml(modul)}</td>
-                        <td class="px-4 py-3 text-slate-300">${escapeHtml(actiune)}</td>
-                        <td class="px-4 py-3 text-slate-400">${escapeHtml(descriere)}</td>
+                        <td class="text-slate-300">${escapeHtml(formatAuditLogDate(row.created_at))}</td>
+                        <td class="text-slate-100">${escapeHtml(utilizator)}</td>
+                        <td class="text-slate-300">${escapeHtml(modul)}</td>
+                        <td class="audit-tone-${tone}">${escapeHtml(actiune)}</td>
+                        <td class="text-slate-400">
+                            <div class="audit-desc">
+                                <span class="audit-desc-text"><span${tip}>${descriereHtml}</span></span>
+                                <button type="button" class="audit-detail-btn" data-audit-detail="${index}" title="Detalii tehnice" aria-label="Detalii tehnice">{ }</button>
+                            </div>
+                        </td>
                     </tr>
                 `;
             }).join('');
         }
 
-        // Încarcă istoricul Audit direct din Supabase
-        async function loadAuditLogs() {
+        function updateAuditPager(size) {
+            const first = auditState.rows.length ? auditState.page * size + 1 : 0;
+            const last = auditState.rows.length ? first + auditState.rows.length - 1 : 0;
+            const pages = Math.max(1, Math.ceil(auditState.total / size));
+            document.getElementById('audit-page-info').textContent =
+                `${first}–${last} din ${auditState.total} · pagina ${auditState.page + 1} din ${pages}`;
+            document.getElementById('audit-prev-page').disabled = auditState.page === 0;
+            document.getElementById('audit-next-page').disabled = auditState.page + 1 >= pages;
+        }
+
+        /* fișele al căror număr actual corespunde căutării, pentru evenimentele fără număr salvat */
+        async function findAuditConstatareIds(term) {
+            const pattern = HubAuditView.platePattern(term);
+            if (!pattern) return [];
+            const { data, error } = await sb.from('constatari').select('id').filter('nr_inmatriculare', 'imatch', pattern).limit(200);
+            if (error) console.error(error);
+            return (data || []).map((row) => row.id);
+        }
+
+        /* o singură cerere pentru toate numerele de pe pagină; fără acces rămâne identificatorul */
+        async function loadAuditPlates(rows) {
+            const ids = HubAuditView.constatareIdsToResolve(rows);
+            if (!ids.length) return new Map();
+            const { data, error } = await sb.from('constatari').select('id, nr_inmatriculare').in('id', ids);
+            if (error) console.error(error);
+            return new Map((data || []).map((row) => [String(row.id), row.nr_inmatriculare || '']));
+        }
+
+        /* piesa și factura actuale pentru evenimentele care păstrează doar identificatori; cereri grupate */
+        async function loadAuditParts(rows) {
+            const { lineIds, allocationIds } = HubAuditView.epReferences(rows);
+            const fetchByIds = async (table, columns, ids) => {
+                const found = [];
+                for (let start = 0; start < ids.length; start += 100) {
+                    const { data, error } = await sb.from(table).select(columns).in('id', ids.slice(start, start + 100));
+                    if (error) console.error(error);
+                    found.push(...(data || []));
+                }
+                return found;
+            };
+            const allocations = new Map((await fetchByIds('ep_alocari', 'id, linie_id, nr_inmatriculare_original', allocationIds))
+                .map((item) => [item.id, { line: item.linie_id, plate: item.nr_inmatriculare_original }]));
+            const allLines = [...new Set([...lineIds, ...[...allocations.values()].map((item) => item.line)])];
+            const lines = new Map((await fetchByIds('ep_factura_linii', 'id, denumire, ep_facturi(numar)', allLines))
+                .map((item) => [item.id, { name: item.denumire, invoice: item.ep_facturi?.numar || '' }]));
+            return { lines, allocations };
+        }
+
+        /* Încarcă o pagină din istoricul 'audit_logs', filtrată pe server; fără argument revine la prima pagină */
+        async function loadAuditLogs(page = 0) {
             const tbody = document.getElementById('audit-log-body');
             if (!tbody) return;
+            const request = ++auditState.request;
+            if (!page) auditState.anchor = null;
+            auditState.page = page;
+            document.getElementById('audit-prev-page').disabled = true;
+            document.getElementById('audit-next-page').disabled = true;
 
             tbody.innerHTML = `
                 <tr>
@@ -5864,30 +5958,34 @@
             `;
 
             try {
+                populateAuditStaticFilters();
                 if (!auditProfilesLoaded) {
                     await loadAuditProfiles();
                 }
 
-                const { data, error } = await sb
-                    .from('audit_logs')
-                    .select('*')
-                    .order('created_at', { ascending: false })
-                    .limit(500);
+                const size = Number(document.getElementById('audit-page-size')?.value) || 50;
+                const filters = getAuditFilters();
+                const constatareIds = await findAuditConstatareIds(filters.search);
+                if (request !== auditState.request) return;
+                const result = await HubAuditView.loadPage(sb, { filters, profiles: getAuditSearchProfiles(), constatareIds,
+                    page, size, anchor: auditState.anchor, cache: auditState.facts });
+                if (request !== auditState.request) return;
 
-                if (error) throw error;
-
-                if (!data?.length) {
-                    tbody.innerHTML = `
-                        <tr>
-                            <td colspan="5" class="px-4 py-8 text-center text-slate-500">Nu există încă activitate înregistrată.</td>
-                        </tr>
-                    `;
-                    return;
-                }
-
-                renderAuditRows(filterAuditRows(data || []));
+                auditState.rows = result.rows;
+                auditState.total = result.total;
+                const [plates, parts] = await Promise.all([loadAuditPlates(auditState.rows), loadAuditParts(auditState.rows)]);
+                if (request !== auditState.request) return;
+                auditState.plates = plates;
+                auditState.ep = parts;
+                auditState.anchor = result.anchor;
+                renderAuditRows(auditState.rows);
+                updateAuditPager(size);
+                document.querySelector('#sectiune-audit-log .admin-table-scroll').scrollTop = 0;
             } catch (error) {
+                if (request !== auditState.request) return;
                 console.error(error);
+                auditState.rows = [];
+                document.getElementById('audit-page-info').textContent = '';
                 tbody.innerHTML = `
                     <tr>
                         <td colspan="5" class="px-4 py-8 text-center text-rose-400">Eroare la încărcarea logurilor: ${escapeHtml(error.message || 'Necunoscută')}</td>
@@ -5895,6 +5993,93 @@
                 `;
             }
         }
+
+        /* ---- fereastra cu detalii: conținutul original, afișat numai ca text ---- */
+        function openAuditDetail(row) {
+            const meta = document.getElementById('audit-detail-meta');
+            meta.replaceChildren();
+            const car = HubAuditView.constatareParts(row, auditState.plates);
+            const plateInfo = car?.plate ? `${car.plate} (${car.source === 'current' ? 'din fișa actuală' : 'la momentul evenimentului'})` : '';
+            /* rezumatul complet (toate piesele) pentru evenimentele cu conținut tehnic */
+            const summary = /^\s*[\[{]/.test(row.descriere ?? '') ? HubAuditView.summarize(row, { ...auditState.ep, full: true }) : '';
+            /* evenimentul pereche al aceleiași salvări (browser sau baza de date) */
+            const other = row.view?.related;
+            const related = other ? `${other.actiune} · ${other.id} · ${formatAuditLogDate(other.created_at)}` : '';
+            [['ID', row.id], ['Rezumat', summary], ['Eveniment asociat', related], ['Număr auto', plateInfo], ['Data', row.created_at], ['Utilizator', getAuditRowUserName(row)], ['ID utilizator', row.user_id],
+                ['Modul', row.modul], ['Acțiune', row.actiune], ['Entitate', row.entitate], ['ID entitate', row.entitate_id],
+                ['Adresă IP', row.ip_address], ['Browser', row.user_agent]].forEach(([label, value]) => {
+                if (value === null || value === undefined || value === '') return;
+                const term = document.createElement('dt');
+                term.className = 'text-slate-500';
+                term.textContent = label;
+                const detail = document.createElement('dd');
+                detail.textContent = String(value);
+                meta.append(term, detail);
+            });
+            auditState.copyText = row.descriere ?? '';
+            const payload = document.getElementById('audit-detail-payload');
+            payload.textContent = HubAuditView.prettyPayload(row.descriere) || '—';
+            payload.scrollTop = 0;
+            document.getElementById('audit-detail-copy').textContent = 'Copiază';
+            const modal = document.getElementById('audit-detail-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.getElementById('audit-detail-close').focus();
+        }
+
+        function closeAuditDetail() {
+            const modal = document.getElementById('audit-detail-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        /* tooltip-ul apare imediat la mouse sau focus și rămâne în fereastră */
+        function showAuditTooltip(target) {
+            const box = document.getElementById('audit-tooltip');
+            box.textContent = target.dataset.auditTip;
+            box.hidden = false;
+            const anchor = target.getBoundingClientRect();
+            box.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - box.offsetWidth - 8))}px`;
+            const below = anchor.bottom + 6;
+            box.style.top = `${below + box.offsetHeight <= window.innerHeight - 8 ? below : Math.max(8, anchor.top - box.offsetHeight - 6)}px`;
+        }
+        function hideAuditTooltip() {
+            const box = document.getElementById('audit-tooltip');
+            if (box) box.hidden = true;
+        }
+        for (const [name, show] of [['mouseover', true], ['focusin', true], ['mouseout', false], ['focusout', false]]) {
+            document.getElementById('audit-log-body')?.addEventListener(name, (event) => {
+                const target = event.target.closest('[data-audit-tip]');
+                if (target && show) showAuditTooltip(target);
+                else if (target) hideAuditTooltip();
+            });
+        }
+        document.querySelector('#sectiune-audit-log .admin-table-scroll')?.addEventListener('scroll', hideAuditTooltip);
+
+        document.getElementById('audit-log-body')?.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-audit-detail]');
+            const row = button && auditState.rows[Number(button.dataset.auditDetail)];
+            if (row) openAuditDetail(row);
+        });
+        document.getElementById('audit-detail-close')?.addEventListener('click', closeAuditDetail);
+        document.getElementById('audit-detail-modal')?.addEventListener('click', (event) => {
+            if (event.target.id === 'audit-detail-modal') closeAuditDetail();
+        });
+        document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeAuditDetail(); });
+        document.getElementById('audit-detail-copy')?.addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            try {
+                await navigator.clipboard.writeText(auditState.copyText);
+                button.textContent = 'Copiat';
+            } catch (error) {
+                console.error(error);
+                button.textContent = 'Copiere nereușită';
+            }
+        });
+        document.getElementById('audit-show-technical')?.addEventListener('change', () => void loadAuditLogs());
+        document.getElementById('audit-page-size')?.addEventListener('change', () => void loadAuditLogs());
+        document.getElementById('audit-prev-page')?.addEventListener('click', () => void loadAuditLogs(Math.max(0, auditState.page - 1)));
+        document.getElementById('audit-next-page')?.addEventListener('click', () => void loadAuditLogs(auditState.page + 1));
 
         // ===== DIAGNOSTIC HUB (citire din tabelul 'hub_diagnostic', numai Admin) =====
         const DIAG_REFRESH_MS = 15000; // interval reîmprospătare cât tabul este vizibil
