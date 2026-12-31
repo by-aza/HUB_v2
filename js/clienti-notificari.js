@@ -1125,8 +1125,11 @@ async function saveRealAdvance(event){
       dataCrearii:form.elements.date.value,
       observatii:form.elements.notes.value.trim()||null,
       suma:amount,
-      metodaPlata:form.elements.method.value
+      metodaPlata:form.elements.method.value,
+      sursa:"clienti_notificari"
     });
+    /* audit o singură dată, la prima confirmare a cererii */
+    if(result.firstConfirmation)void logCnAdvanceAudit("avans",result.avansId,`A introdus avans pentru deviz ${result.avansId} din Clienți & Notificări`);
     closeModal(dom.advanceFormModal);realAdvanceFormContext=null;
     await refreshRealVehicleAdvances(row.vehicleId,result.avansId);
     if(!result.replayed)showToast("Avansul și plata au fost salvate.");
@@ -1155,6 +1158,16 @@ function openRealPaymentForm(advanceId){
   openModal(dom.paymentModal);
 }
 
+/* scrie în jurnalul existent (audit_logs), cu același actor ca în Evidență Avansuri */
+async function logCnAdvanceAudit(entitate,avansId,descriere){
+  try{
+    const{data}=await supabaseClient.auth.getSession(),user=data?.session?.user;
+    if(!user?.id)return;
+    const{data:profile}=await supabaseClient.from("auth_profiles").select("porecla").eq("id",user.id).maybeSingle();
+    await window.addAuditLog({modul:"Avansuri",actiune:"CREATE",descriere,entitate,entitate_id:String(avansId),user_id:user.id,user_name:profile?.porecla||user.email||""});
+  }catch(error){console.error("Evenimentul de audit nu a fost salvat:",error)}
+}
+
 /* plata nouă rămâne legată numai de avansul ales și nu recreează fișa */
 async function saveRealPayment(event){
   const form=event.currentTarget,context=realPaymentFormContext,button=form.querySelector('button[type="submit"]'),amount=Number(form.elements.amount.value);
@@ -1168,6 +1181,7 @@ async function saveRealPayment(event){
       data_platii:new Date(form.elements.date.value).toISOString()
     }]);
     if(error)throw error;
+    void logCnAdvanceAudit("plata_avans",context.advanceId,`A adăugat plată de ${formatMoney(amount)} (${form.elements.method.value}) la avansul ${context.advanceId} din Clienți & Notificări`);
     closeModal(dom.paymentModal);realPaymentFormContext=null;
     await refreshRealVehicleAdvances(context.vehicleId,context.advanceId);
     showToast("Plata a fost adăugată.");

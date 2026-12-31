@@ -79,6 +79,8 @@
         p_suma: values.suma,
         p_metoda_plata: values.metodaPlata,
         p_data_platii: new Date().toISOString(),
+        // pagina de origine; o reîncercare păstrează sursa primei salvări
+        p_sursa_creare: values.sursa,
       });
     } catch (error) {
       response = { data: null, error };
