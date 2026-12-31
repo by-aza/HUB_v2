@@ -12,7 +12,7 @@
     <script src="/js/config.js"></script>
     <script src="/js/audit.js"></script>
     <!-- salvarea atomică a avansului cu plata inițială -->
-    <script src="/js/avans-create.js?v=h04-20261231b"></script>
+    <script src="/js/avans-create.js?v=sursa-20261231"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <link rel="stylesheet" href="/css/style.css">
 <style>
@@ -53,7 +53,8 @@
         .table-shell,
         #avansModal .panel-card,
         #paymentModal .panel-card,
-        #paymentHistoryModal .panel-card {
+        #paymentHistoryModal .panel-card,
+        #deleteAvansModal .panel-card {
             border-radius: 16px;
         }
 
@@ -262,6 +263,13 @@
             color: #ffc7ce !important;
         }
 
+        /* Șterge (numai Admin): roșu discret, fără fundal */
+        .avans-col-actions .avans-btn-delete {
+            background: transparent;
+            border-color: rgba(239, 71, 87, 0.34);
+            color: #ff8f9b;
+        }
+
         .avans-col-actions button:hover {
             filter: brightness(1.08);
         }
@@ -276,23 +284,32 @@
             color: var(--muted) !important;
         }
 
+        /* sursa avansului: text mic sub model */
+        .avans-sursa { margin-top: 2px; font-size: 10px; font-weight: 600; line-height: 1.3; }
+        .avans-sursa-cn { color: rgba(94, 234, 212, 0.85); }        /* turcoaz discret */
+        .avans-sursa-ev { color: rgba(196, 181, 253, 0.85); }       /* mov discret */
+        .avans-sursa-necunoscuta { color: #7c8798; }                /* gri neutru */
+
         #avansModal,
         #paymentModal,
-        #paymentHistoryModal {
+        #paymentHistoryModal,
+        #deleteAvansModal {
             background: rgba(5, 8, 14, 0.72);
             backdrop-filter: blur(10px);
         }
 
         #avansModal .panel-card,
         #paymentModal .panel-card,
-        #paymentHistoryModal .panel-card {
+        #paymentHistoryModal .panel-card,
+        #deleteAvansModal .panel-card {
             background: rgba(27, 30, 38, 0.98);
             border: 1px solid var(--border);
         }
 
         #avansModal .border-b,
         #paymentModal .border-b,
-        #paymentHistoryModal .border-b {
+        #paymentHistoryModal .border-b,
+        #deleteAvansModal .border-b {
             border-color: var(--border) !important;
         }
 
@@ -768,6 +785,33 @@
         </div>
     </div>
 
+    <!-- confirmare pentru ștergerea definitivă (numai Admin) -->
+    <div id="deleteAvansModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="deleteAvansTitle">
+        <div class="panel-card w-full max-w-md rounded-3xl shadow-2xl overflow-hidden">
+            <div class="p-6 border-b border-slate-800 bg-slate-900/50">
+                <h2 id="deleteAvansTitle" class="text-lg font-black uppercase tracking-widest text-red-400">Ștergere definitivă</h2>
+            </div>
+            <div class="p-6 space-y-4">
+                <!-- datele avansului, citite din baza de date la deschidere -->
+                <dl class="grid grid-cols-2 gap-y-2 text-sm">
+                    <dt class="text-slate-400">Avans</dt>
+                    <dd id="deleteAvansNumber" class="text-right font-bold text-slate-100"></dd>
+                    <dt class="text-slate-400">Nr. înmatriculare</dt>
+                    <dd id="deleteAvansPlate" class="text-right font-mono font-bold text-slate-100"></dd>
+                    <dt class="text-slate-400">Total</dt>
+                    <dd id="deleteAvansTotal" class="text-right font-bold text-emerald-300"></dd>
+                    <dt class="text-slate-400">Plăți asociate</dt>
+                    <dd id="deleteAvansPayments" class="text-right font-bold text-slate-100"></dd>
+                </dl>
+                <p id="deleteAvansMessage" class="text-sm font-semibold text-red-300" role="alert"></p>
+                <div class="flex gap-3 pt-2">
+                    <button type="button" id="deleteAvansCancel" onclick="closeDeleteModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-3 rounded-xl font-bold uppercase text-xs tracking-wider transition-all">Anulează</button>
+                    <button type="button" id="deleteAvansConfirm" onclick="confirmDeleteAvans()" class="flex-1 bg-red-600 hover:bg-red-500 text-white py-3 rounded-xl font-black uppercase text-xs tracking-wider transition-all disabled:opacity-50 disabled:cursor-not-allowed">Șterge definitiv</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
         const sb = window.supabaseClient || (typeof supabaseClient !== 'undefined' ? supabaseClient : null);
 
@@ -776,8 +820,21 @@
         let currentPaymentAvansId = null;
         let editingPaymentId = null;
         let editingAvansId = null;
+        let isAdmin = false;
+        let deleteAvansId = null;       // fișa din modalul de ștergere
+        let deleteAvansPreview = null;  // datele confirmate de baza de date
         /* cererea de creare a formularului deschis; își păstrează ID-ul până la confirmare */
         let avansCreateForm = {};
+
+        /* indicatorul paginii în care a fost creat avansul; fișele vechi rămân fără sursă */
+        const SURSE_AVANS = {
+            clienti_notificari: ['Clienți & Notificări', 'avans-sursa-cn'],
+            evidenta_avansuri: ['Evidență Avansuri', 'avans-sursa-ev'],
+        };
+        function renderSursa(sursa) {
+            const [label, cls] = SURSE_AVANS[sursa] || ['Sursă necunoscută', 'avans-sursa-necunoscuta'];
+            return `<div class="avans-sursa ${cls}">${escapeHtml(label)}</div>`;
+        }
 
         const todayYyyyMmDd = () => {
             const d = new Date();
@@ -903,7 +960,7 @@
             ).trim();
         }
 
-        async function logAvansAudit(actiune, descriere, entitateId) {
+        async function logAvansAudit(actiune, descriere, entitateId, entitate = 'avans') {
             try {
                 if (typeof window.addAuditLog !== 'function') return;
 
@@ -915,7 +972,7 @@
                     modul: 'Avansuri',
                     actiune,
                     descriere,
-                    entitate: 'avans',
+                    entitate,
                     entitate_id: cleanEntityId,
                     user_id: actor.user_id,
                     user_name: actor.user_name,
@@ -950,7 +1007,22 @@
                 alert('Clientul Supabase nu este disponibil.');
                 return;
             }
+            isAdmin = await loadIsAdmin();
             await fetchAvansuri();
+        }
+
+        /* butonul Șterge apare numai pentru Admin (rol_id 1); baza de date verifică din nou */
+        async function loadIsAdmin() {
+            try {
+                const { data } = await sb.auth.getSession();
+                const userId = data?.session?.user?.id;
+                if (!userId) return false;
+                const { data: profile } = await sb.from('auth_profiles').select('rol_id').eq('id', userId).maybeSingle();
+                return Number(profile?.rol_id) === 1;
+            } catch (error) {
+                console.error(error);
+                return false;
+            }
         }
 
         async function fetchAvansuri() {
@@ -1018,6 +1090,7 @@
                     <td class="avans-col-car px-4 py-3">
                         <div class="font-mono text-base font-bold text-blue-400">${escapeHtml(row.nr_inmatriculare) || '—'}</div>
                         <div class="mt-1 text-xs text-slate-400">${escapeHtml(row.model_masina) || '—'}</div>
+                        ${renderSursa(row.sursa_creare)}
                     </td>
                     <td class="avans-col-notes px-4 py-3">
                         <div class="text-sm text-slate-300">${escapeHtml(row.observatii || '—')}</div>
@@ -1040,6 +1113,9 @@
                             <button onclick="archiveAvans(${row.id}, this)" class="rounded-xl bg-amber-600/20 text-amber-400 hover:bg-amber-600 hover:text-white px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all" title="Arhivează">
                                 Arhivează
                             </button>
+                            ${isAdmin ? `<button type="button" onclick="openDeleteModal(${row.id})" class="avans-btn-delete rounded-xl px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all" title="Șterge definitiv">
+                                Șterge
+                            </button>` : ''}
                         </div>
                     </td>
                 </tr>
@@ -1079,6 +1155,86 @@
 
             allAvansuri = allAvansuri.filter((r) => r.id !== id);
             handleSearch();
+        }
+
+        /* ----- Ștergere definitivă (numai Admin) ----- */
+        function setDeleteState(message, canConfirm) {
+            document.getElementById('deleteAvansMessage').textContent = message;
+            const button = document.getElementById('deleteAvansConfirm');
+            button.disabled = !canConfirm;
+            button.textContent = 'Șterge definitiv';
+        }
+
+        async function openDeleteModal(id) {
+            deleteAvansId = id;
+            deleteAvansPreview = null;
+            document.getElementById('deleteAvansNumber').textContent = `AV-${id}`;
+            ['deleteAvansPlate', 'deleteAvansTotal', 'deleteAvansPayments'].forEach((field) => {
+                document.getElementById(field).textContent = '…';
+            });
+            document.getElementById('deleteAvansCancel').disabled = false;
+            setDeleteState('Se verifică avansul…', false);
+            document.getElementById('deleteAvansModal').classList.remove('hidden');
+            await loadDeletePreview(id);
+        }
+
+        function closeDeleteModal() {
+            document.getElementById('deleteAvansModal').classList.add('hidden');
+            deleteAvansId = null;
+            deleteAvansPreview = null;
+        }
+
+        /* verificare fără scriere: total, număr de plăți și motivul unui eventual refuz */
+        async function loadDeletePreview(id, notice = '') {
+            const { data, error } = await sb.rpc('delete_avans', { p_avans_id: id });
+            if (deleteAvansId !== id) return; // modalul a fost închis între timp
+            if (error) {
+                if (error.code === 'PT404') return finishDelete('Avansul fusese deja șters.');
+                setDeleteState(`${notice} Verificarea a eșuat: ${error.message || 'Eroare necunoscută'}`.trim(), false);
+                return;
+            }
+            deleteAvansPreview = data;
+            document.getElementById('deleteAvansPlate').textContent = data.nr_inmatriculare || '—';
+            document.getElementById('deleteAvansTotal').textContent = formatMoney(data.total);
+            document.getElementById('deleteAvansPayments').textContent = data.nr_plati;
+            if (data.blocaj) {
+                setDeleteState(data.blocaj, false);
+                return;
+            }
+            const warning = 'Ștergerea este definitivă și nu poate fi anulată. Plățile asociate vor fi șterse odată cu avansul.';
+            setDeleteState(`${notice} ${warning}`.trim(), true);
+        }
+
+        async function finishDelete(notice = '') {
+            closeDeleteModal();
+            await fetchAvansuri(); // păstrează textul din căutare
+            if (notice) alert(notice);
+        }
+
+        async function confirmDeleteAvans() {
+            const preview = deleteAvansPreview;
+            if (!preview || preview.blocaj) return;
+            const id = deleteAvansId;
+            deleteAvansPreview = null; // o singură cerere pentru o confirmare
+            setDeleteState('', false);
+            document.getElementById('deleteAvansConfirm').textContent = 'Se șterge...';
+            document.getElementById('deleteAvansCancel').disabled = true;
+
+            const { error } = await sb.rpc('delete_avans', {
+                p_avans_id: id,
+                p_nr_plati: preview.nr_plati,
+                p_total: preview.total,
+            });
+
+            if (!error) return finishDelete();
+            document.getElementById('deleteAvansCancel').disabled = false;
+            if (error.code === 'PT404') return finishDelete('Avansul fusese deja șters.');
+            if (error.code === 'PT409') return loadDeletePreview(id, error.message);
+
+            console.error(error);
+            await fetchAvansuri();
+            /* răspuns pierdut: dacă fișa a fost totuși ștearsă, verificarea întoarce PT404 */
+            await loadDeletePreview(id, `Ștergerea nu a fost confirmată: ${error.message || 'Eroare necunoscută'}.`);
         }
 
         function openModal() {
@@ -1225,6 +1381,11 @@
 
                 if (result.error) throw result.error;
 
+                /* numai plata nouă confirmată; editarea unei plăți nu este o creare */
+                if (!editingPaymentId) {
+                    logAvansAudit('CREATE', `A adăugat plată de ${formatMoney(payload.suma)} (${payload.metoda_plata}) la avansul ${payload.avans_id} din Evidență Avansuri`, payload.avans_id, 'plata_avans');
+                }
+
                 closePaymentModal();
                 await fetchAvansuri();
             } catch (error) {
@@ -1306,6 +1467,7 @@
                         vehicleId,
                         suma: initialAmount,
                         metodaPlata: document.getElementById('initialPaymentMethod').value,
+                        sursa: 'evidenta_avansuri',
                     });
 
                     if (result.firstConfirmation) {
