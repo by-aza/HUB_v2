@@ -1042,6 +1042,18 @@
                 if (avansuriError) throw avansuriError;
                 if (platiError) throw platiError;
 
+                /* avansurile legate de un Deviz Final; fără drept de citire rezultatul este gol și controalele rămân (baza protejează) */
+                const linkedDeviz = new Map();
+                const avansIds = (avansuriData || []).map((row) => row.id);
+                if (avansIds.length) {
+                    const { data: linii, error: liniiError } = await sb
+                        .from('deviz_final_linii')
+                        .select('avans_id, id_deviz_final')
+                        .in('avans_id', avansIds);
+                    if (liniiError) console.error('Legăturile cu Deviz Final nu au putut fi citite:', liniiError);
+                    (linii || []).forEach((linie) => linkedDeviz.set(String(linie.avans_id), linie.id_deviz_final));
+                }
+
                 const paymentsByAvansId = new Map();
                 (platiData || []).forEach((payment) => {
                     const key = String(payment.avans_id || '');
@@ -1062,6 +1074,7 @@
                         _payments: payments,
                         _totalPlati: totalPlati,
                         _latestPayment: latestPayment,
+                        _devizFinal: linkedDeviz.has(String(row.id)) ? `DF-${String(linkedDeviz.get(String(row.id))).padStart(3, '0')}` : '',
                     };
                 });
 
@@ -1103,9 +1116,10 @@
                     </td>
                     <td class="avans-col-actions px-4 py-3">
                         <div class="flex items-center justify-center gap-2">
-                            <button type="button" onclick="openPaymentModal(${row.id})" class="rounded-xl bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600 hover:text-white px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all">
+                            <!-- plată nouă numai pentru avansurile nelegate de Deviz Final -->
+                            ${row._devizFinal ? '' : `<button type="button" onclick="openPaymentModal(${row.id})" class="rounded-xl bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600 hover:text-white px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all">
                                 + Plată
-                            </button>
+                            </button>`}
                             <button type="button" onclick="openPaymentHistoryModal(${row.id})" class="rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700 px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all">
                                 Istoric
                             </button>
@@ -1332,8 +1346,10 @@
                     <td class="p-4 whitespace-nowrap text-slate-200">${escapeHtml(payment.metoda_plata || '—')}</td>
                     <td class="p-4">
                         <div class="flex items-center justify-center gap-2">
+                            <!-- avans legat: istoric numai pentru citire -->
+                            ${avans._devizFinal ? `<span class="text-xs text-slate-500">Utilizat în ${escapeHtml(avans._devizFinal)}</span>` : `
                             <button type="button" onclick="openPaymentModal(${avans.id}, ${payment.id})" class="rounded-xl bg-blue-600/20 text-blue-300 hover:bg-blue-600 hover:text-white px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all">Editare</button>
-                            <button type="button" onclick="deletePayment(${payment.id})" class="rounded-xl bg-rose-600/20 text-rose-300 hover:bg-rose-600 hover:text-white px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all">Ștergere</button>
+                            <button type="button" onclick="deletePayment(${payment.id})" class="rounded-xl bg-rose-600/20 text-rose-300 hover:bg-rose-600 hover:text-white px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all">Ștergere</button>`}
                         </div>
                     </td>
                 </tr>
@@ -1393,6 +1409,8 @@
             } catch (error) {
                 console.error(error);
                 alert(`Operația asupra plății a eșuat: ${error.message || 'Eroare necunoscută'}`);
+                /* PT409: avansul a fost legat între timp; lista este reîncărcată */
+                if (error.code === 'PT409') { closePaymentModal(); await fetchAvansuri(); }
             } finally {
                 submitButton.disabled = false;
                 submitButton.textContent = originalText;
@@ -1416,6 +1434,7 @@
             } catch (error) {
                 console.error(error);
                 alert(`Ștergerea plății a eșuat: ${error.message || 'Eroare necunoscută'}`);
+                if (error.code === 'PT409') { closePaymentHistoryModal(); await fetchAvansuri(); }
             }
         }
 
