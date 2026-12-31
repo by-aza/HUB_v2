@@ -3176,7 +3176,7 @@
             }
         }
 
-        // Șterge un deviz final și liniile asociate
+        // Șterge antetul și lasă baza de date să elimine liniile în aceeași tranzacție.
         async function deleteDevizFinal(idDeviz, button) {
             const cleanId = String(idDeviz || '').trim();
             if (!cleanId || cleanId === '-') return;
@@ -3186,19 +3186,16 @@
             button.classList.add('opacity-60', 'cursor-not-allowed');
 
             try {
-                const { error: linesError } = await sb
-                    .from('deviz_final_linii')
-                    .delete()
-                    .eq('id_deviz_final', cleanId);
-
-                if (linesError) throw linesError;
-
-                const { error } = await sb
+                const { data: deletedRows, error } = await sb
                     .from('deviz_final_header')
                     .delete()
-                    .eq('id_deviz_final', cleanId);
+                    .eq('id_deviz_final', cleanId)
+                    .select('id_deviz_final');
 
                 if (error) throw error;
+                if (deletedRows?.length !== 1) {
+                    throw new Error('Devizul final nu a fost șters. Este posibil să nu mai existe sau să nu ai permisiunea de ștergere.');
+                }
 
                 await logDevizDeleteAudit({
                     modul: 'Deviz Final',
@@ -3210,7 +3207,10 @@
                 alert(`Devizul final ${cleanId} a fost șters cu succes.`);
             } catch (error) {
                 console.error(error);
-                alert(error.message || 'Eroare la ștergerea devizului final.');
+                const message = error.code === '23503'
+                    ? 'Devizul final nu poate fi șters deoarece are înregistrări asociate. Verifică asocierile din Evidență Facturi & Piese.'
+                    : error.message || 'Eroare la ștergerea devizului final.';
+                alert(message);
                 button.disabled = false;
                 button.classList.remove('opacity-60', 'cursor-not-allowed');
             }
