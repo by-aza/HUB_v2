@@ -8,6 +8,7 @@
         ['Autentificare', ['Autentificare']],
         ['Avansuri', ['Avansuri']],
         ['AWB', ['AWB']],
+        ['Cereri de plată', ['Cereri de plată']],
         ['Piese SH', ['Comenzi Piese SH', 'HUB Admin - Piese SH']],
         ['Constatări', ['Constatări', 'Constatari']],
         ['Consumabile', ['Consumabile']],
