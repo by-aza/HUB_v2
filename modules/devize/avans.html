@@ -1452,8 +1452,7 @@
                         .update(payload)
                         .eq('id', editingAvansId);
                     if (error) throw error;
-                    const entityId = getAvansEntityId({ ...payload, id: editingAvansId }, editingAvansId);
-                    logAvansAudit('UPDATE', `A modificat fișa de avans ${entityId}`, entityId);
+                    /* evenimentul de modificare este scris de baza de date, în aceeași tranzacție */
                 } else {
                     const initialAmount = Number(document.getElementById('initialPaymentAmount').value);
                     if (!Number.isFinite(initialAmount) || initialAmount < 0.01) {
