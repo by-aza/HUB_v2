@@ -35,7 +35,6 @@
         ['Autentificare', ['login', 'LOGIN'], 'neutral'],
         ['Delogare', ['logout', 'LOGOUT'], 'neutral'],
         ['Resetare parolă', ['RESET_PASSWORD'], 'neutral'],
-        ['Printare', ['PRINT'], 'neutral'],
         ['Export', ['EXPORT'], 'neutral'],
         ['Piese Deviz Final', ['save_df'], 'change'],
         ['Salvare factură', ['save_invoice'], 'change'],
@@ -464,10 +463,22 @@
 
     const logs = (client, columns, options) => client.from('audit_logs').select(columns, options);
     const ordered = (query) => query.order('created_at', { ascending: false }).order('id', { ascending: false });
+
+    /* cel mult PARALLEL cereri către jurnal în același timp */
+    const PARALLEL = 4;
+    let active = 0;
+    const waiting = [];
     async function run(query) {
-        const { data, error, count } = await query;
-        if (error) throw error;
-        return { data: data || [], count };
+        while (active >= PARALLEL) await new Promise((resolve) => waiting.push(resolve));
+        active += 1;
+        try {
+            const { data, error, count } = await query;
+            if (error) throw error;
+            return { data: data || [], count };
+        } finally {
+            active -= 1;
+            waiting.shift()?.();
+        }
     }
     /* toate rândurile unei interogări, în pachete de 1000 */
     async function fetchAll(build, from = 0, to = Infinity) {
@@ -480,85 +491,157 @@
         }
         return rows;
     }
-    const chunks = (items) => Array.from({ length: Math.ceil(items.length / 100) }, (_, i) => items.slice(i * 100, i * 100 + 100));
+    const chunks = (items, length = 100) => Array.from({ length: Math.ceil(items.length / length) }, (_, i) => items.slice(i * length, (i + 1) * length));
     const devizRows = `actiune.eq.save_df,and(modul.eq."Deviz Final",actiune.in.(CREATE,UPDATE))`;
 
-    /* `cache` păstrează faptele salvărilor: evenimentele nu se modifică după scriere */
-    async function loadDevizClasses(client, cache) {
-        const columns = 'id, created_at, user_id, entitate_id, actiune';
-        const [saves, browser] = await Promise.all([
-            fetchAll(() => logs(client, columns).eq('actiune', 'save_df')),
-            fetchAll(() => logs(client, columns).eq('modul', 'Deviz Final').in('actiune', ['CREATE', 'UPDATE']))
-        ]);
-        /* conținutul se descarcă numai pentru salvările cu stări nevide; celelalte sigur nu schimbă piese */
-        for (const ids of chunks(saves.map((row) => row.id).filter((id) => !cache.has(id)))) {
-            const { data } = await run(logs(client, 'id, actiune, descriere').in('id', ids).not('descriere', 'like', EMPTY_PARTS));
-            data.forEach((row) => cache.set(row.id, factsFromPayload(row)));
-            ids.filter((id) => !cache.has(id)).forEach((id) => cache.set(id, { parts: false, isNew: null }));
+    /*
+     * Memoria clasificării în browser: numai id-ul salvării și două litere (piese schimbate, deviz nou);
+     * conținutul evenimentelor nu se păstrează. Un eveniment nu se rescrie, deci rezultatul rămâne valabil.
+     * Cheia cuprinde proiectul, utilizatorul și amprenta regulii de citire: la orice schimbare se recitește.
+     * Se păstrează o singură cheie. Perechile browser–bază nu se memorează, se recalculează la fiecare citire.
+     */
+    const CACHE_PREFIX = 'hub-audit-facts:';
+    const ruleSignature = () => [...`${EMPTY_PARTS}${factsFromPayload}${parsePayload}${importedParts}${isObject}${list}${text}${num}`]
+        .reduce((hash, char) => ((hash * 33) ^ char.charCodeAt(0)) >>> 0, 5381).toString(36);
+    const encodeFact = (fact) => (fact.readable === false ? 'x' : `${fact.parts ? 'p' : 'd'}${fact.isNew === null ? '?' : Number(fact.isNew)}`);
+    function decodeFact(code) {
+        if (code === 'x') return { readable: false };
+        if (!/^[pd][01?]$/.test(code)) return null;
+        return { parts: code[0] === 'p', isNew: code[1] === '?' ? null : code[1] === '1' };
+    }
+    async function cacheScope(client) {
+        try {
+            const project = new URL(client.supabaseUrl).host;
+            const userId = (await client.auth.getSession()).data?.session?.user?.id;
+            return userId ? `${CACHE_PREFIX}${project}:${userId}:${ruleSignature()}` : null;
+        } catch {
+            return null; // fără sesiune identificată nu se folosește memoria persistentă
         }
+    }
+    /* `cache` este memoria paginii; la alt utilizator sau proiect se golește */
+    function restoreFacts(cache, scope) {
+        if (cache.scope !== scope) {
+            cache.clear();
+            cache.scope = scope;
+        }
+        if (!scope || cache.size) return;
+        try {
+            for (const [id, code] of Object.entries(JSON.parse(root.localStorage.getItem(scope)) || {})) {
+                const fact = decodeFact(code);
+                if (fact) cache.set(id, fact);
+            }
+        } catch {
+            cache.clear(); // memorie lipsă sau deteriorată: se recitește din jurnal
+        }
+    }
+    function storeFacts(cache, scope, saves) {
+        if (!scope) return;
+        try {
+            const storage = root.localStorage;
+            Array.from({ length: storage.length }, (_, i) => storage.key(i))
+                .filter((key) => key.startsWith(CACHE_PREFIX) && key !== scope).forEach((key) => storage.removeItem(key));
+            storage.setItem(scope, JSON.stringify(Object.fromEntries(saves.filter((row) => cache.has(row.id))
+                .map((row) => [row.id, encodeFact(cache.get(row.id))]))));
+        } catch { /* stocare indisponibilă sau plină: rămâne memoria paginii */ }
+    }
+
+    /* cheile salvărilor și ale confirmărilor din browser, citite mereu din jurnal, și clasificarea lor */
+    async function loadDevizClasses(client, cache) {
+        const scope = await cacheScope(client);
+        restoreFacts(cache, scope);
+        const columns = 'id, created_at, user_id, entitate_id, actiune';
+        const [savePages, browserPages, empty] = await Promise.all([
+            fetchAll(() => logs(client, columns).eq('actiune', 'save_df')),
+            fetchAll(() => logs(client, columns).eq('modul', 'Deviz Final').in('actiune', ['CREATE', 'UPDATE'])),
+            /* fără memorie: salvările fără piese se recunosc din interogare, fără a descărca conținutul */
+            cache.size ? [] : fetchAll(() => logs(client, 'id').eq('actiune', 'save_df').like('descriere', EMPTY_PARTS))
+        ]);
+        /* un eveniment nou apărut între pachetele de 1000 poate repeta un rând; fiecare id rămâne o singură dată */
+        const unique = (rows) => [...new Map(rows.map((row) => [row.id, row])).values()];
+        const saves = unique(savePages), browser = unique(browserPages);
+        empty.forEach((row) => cache.set(row.id, { parts: false, isNew: null }));
+        /* se memorează numai ce întoarce jurnalul: un rând necitit nu primește un rezultat presupus */
+        const readFacts = (ids) => Promise.all(chunks(ids, 25).map(async (part) => {
+            const { data } = await run(logs(client, 'id, actiune, descriere').in('id', part));
+            data.forEach((row) => cache.set(row.id, factsFromPayload(row)));
+        }));
+        await readFacts(saves.map((row) => row.id).filter((id) => !cache.has(id)));
         /* fără confirmare din browser, tipul (creare/modificare) se citește din cererea salvată */
         const pairs = pairDevizEvents(saves, browser);
-        for (const ids of chunks(saves.map((row) => row.id).filter((id) => !pairs.has(id) && cache.get(id).isNew === null))) {
-            const { data } = await run(logs(client, 'id, actiune, descriere').in('id', ids));
-            data.forEach((row) => cache.set(row.id, factsFromPayload(row)));
-        }
-        return classifyDeviz(saves, browser, cache);
+        await readFacts(saves.map((row) => row.id).filter((id) => !pairs.has(id) && cache.get(id)?.isNew === null));
+        storeFacts(cache, scope, saves);
+        return { classes: classifyDeviz(saves, browser, cache), events: [...saves, ...browser] };
     }
 
     /* o pagină din tot istoricul: evenimentele obișnuite paginate pe server, interclasate cu cele de Deviz Final */
     async function loadPage(client, { filters, profiles = [], constatareIds = [], page = 0, size = 50, anchor = null, cache = new Map() }) {
+        /* momentul de referință se citește înaintea listelor, ca ele să îl cuprindă */
         if (!anchor) anchor = (await run(ordered(logs(client, 'created_at')).limit(1))).data[0]?.created_at || null;
         const upTo = (query) => (anchor ? query.lte('created_at', anchor) : query);
-        const classes = await loadDevizClasses(client, cache);
+        const offset = page * size;
 
         /* 1. evenimentele Deviz Final / salvări, filtrate după clasificarea afișată */
-        let deviz = [];
-        if (!filters.module || ['Deviz Final', 'Evidență Facturi & Piese'].includes(filters.module)) {
+        const readDeviz = async () => {
+            if (filters.module && !['Deviz Final', 'Evidență Facturi & Piese'].includes(filters.module)) return { deviz: [], classes: new Map() };
             const shared = { ...filters, module: '', action: '', technical: true };
-            const base = await fetchAll(() => upTo(applyFilters(logs(client, 'id, created_at'), { ...shared, search: '' }, profiles).or(devizRows)));
             const term = plain(filters.search).slice(0, 80);
-            const found = term ? new Set((await fetchAll(() => upTo(applyFilters(logs(client, 'id, created_at'), shared, profiles, constatareIds, true).or(devizRows)))).map((row) => row.id)) : null;
+            /* fără utilizator sau interval, lista deja citită pentru clasificare este și lista de filtrat */
+            const narrowed = Boolean(filters.userId || filters.from || filters.to);
+            const [{ classes, events }, narrowedRows, foundRows] = await Promise.all([
+                loadDevizClasses(client, cache),
+                narrowed ? fetchAll(() => upTo(applyFilters(logs(client, 'id, created_at'), { ...shared, search: '' }, profiles).or(devizRows))) : null,
+                term ? fetchAll(() => upTo(applyFilters(logs(client, 'id, created_at'), shared, profiles, constatareIds, true).or(devizRows))) : null
+            ]);
+            const moment = (row) => sortKey(row).split('|')[0];
+            const limit_ = anchor ? moment({ created_at: anchor }) : null;
+            const base = narrowedRows || events.filter((row) => !limit_ || moment(row) <= limit_);
+            const found = foundRows ? new Set(foundRows.map((row) => row.id)) : null;
             const matches = (id) => {
                 if (!found) return true;
                 const item = classes.get(id);
                 return found.has(id) || plain(item.module).includes(term) || plain(item.action).includes(term)
                     || (item.kind === 'deviz' && found.has(item.pairId));
             };
-            deviz = base.filter((row) => {
+            const deviz = base.filter((row) => {
                 const item = classes.get(row.id);
                 return item && (filters.technical || item.kind !== 'dublura')
                     && (!filters.module || item.module === filters.module)
                     && (!filters.action || item.action === filters.action)
                     && matches(row.id);
             }).map((row) => ({ id: row.id, key: sortKey(row) })).sort((a, b) => (a.key < b.key ? 1 : -1));
-        }
+            return { deviz, classes };
+        };
 
-        /* 2. restul evenimentelor, filtrate integral pe server */
+        /* 2. restul evenimentelor, filtrate integral pe server; numărarea nu așteaptă clasificarea */
         const others = (columns, options) => upTo(applyFilters(logs(client, columns, options), filters, profiles, constatareIds))
             .or('actiune.is.null,actiune.neq.save_df')
             .or('modul.is.null,modul.neq."Deviz Final",actiune.is.null,actiune.not.in.(CREATE,UPDATE)');
-        const count = (await run(others('id', { count: 'exact', head: true }))).count || 0;
+        const devizReading = readDeviz();
+        const [count, { deviz, classes }, rest] = await Promise.all([
+            run(others('id', { count: 'exact', head: true })).then((result) => result.count || 0),
+            devizReading,
+            devizReading.then((result) => fetchAll(() => others('id, created_at'), Math.max(0, offset - result.deviz.length), offset + size))
+        ]);
 
         /* 3. fereastra paginii în lista interclasată */
-        const offset = page * size;
         const start = Math.max(0, offset - deviz.length);
-        const window_ = (await fetchAll(() => others('id, created_at'), start, Math.min(count, offset + size))).map((row) => ({ id: row.id, key: sortKey(row) }));
+        const window_ = rest.map((row) => ({ id: row.id, key: sortKey(row) }));
         const newer = start && window_.length ? deviz.filter((item) => item.key > window_[0].key).length : 0;
         const merged = [...window_, ...deviz.slice(newer)].sort((a, b) => (a.key < b.key ? 1 : -1));
         const skip = offset - start - newer;
         const ids = start && !window_.length ? [] : merged.slice(skip, skip + size).map((item) => item.id);
 
+        /* rândurile paginii și perechile lor (număr auto și totaluri ale salvării), în aceleași cereri */
+        const pairedId = (id) => {
+            const view = classes.get(id);
+            return view?.saveId || (view?.kind === 'deviz' ? view.pairId : undefined);
+        };
         const full = new Map();
-        for (const part of chunks(ids)) (await run(logs(client, '*').in('id', part))).data.forEach((row) => full.set(row.id, row));
+        await Promise.all(chunks([...new Set([...ids, ...ids.map(pairedId).filter(Boolean)])])
+            .map(async (part) => (await run(logs(client, '*').in('id', part))).data.forEach((row) => full.set(row.id, row))));
         const rows = ids.map((id) => full.get(id)).filter(Boolean).map((row) => (classes.has(row.id) ? { ...row, view: classes.get(row.id) } : row));
-
-        /* evenimentul din browser lângă o salvare cu piese primește numărul auto și totalurile salvării */
-        const related = rows.filter((row) => row.view?.saveId || (row.view?.kind === 'deviz' && row.view.pairId))
-            .map((row) => row.view.saveId || row.view.pairId);
-        const extra = new Map();
-        for (const part of chunks(related)) (await run(logs(client, '*').in('id', part))).data.forEach((row) => extra.set(row.id, row));
         rows.forEach((row) => {
-            const other = row.view && extra.get(row.view.saveId || row.view.pairId);
+            const other = full.get(pairedId(row.id));
             if (other) row.view = { ...row.view, related: other };
         });
         return { rows, total: count + deviz.length, anchor };

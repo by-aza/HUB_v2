@@ -1087,8 +1087,7 @@ td:nth-child(3) input {
             const actor = await getAuditActor();
             const descrieri = {
                 CREATE: `A creat devizul estimativ ${cleanId}`,
-                UPDATE: `A modificat devizul estimativ ${cleanId}`,
-                PRINT: `A printat devizul estimativ ${cleanId}`
+                UPDATE: `A modificat devizul estimativ ${cleanId}`
             };
 
             await window.addAuditLog({
@@ -1590,7 +1589,6 @@ td:nth-child(3) input {
         };
         document.title = fileName;
         window.addEventListener('afterprint', restoreTitle);
-        logAuditDevizEstimativ('PRINT', nrDeviz);
         window.print();
     });
     btnNew.addEventListener('click', creeazaDevizNou);

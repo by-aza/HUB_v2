@@ -2176,7 +2176,6 @@
                 const descrieri = {
                     CREATE: `A creat devizul final ${cleanId}`,
                     UPDATE: `A modificat devizul final ${cleanId}`,
-                    PRINT: `A printat devizul final ${cleanId}`,
                     EXPORT: `A exportat PDF devizul final ${cleanId}`
                 };
 
@@ -2777,7 +2776,6 @@
 
             // Salvăm obiectul complet în memoria browserului pentru pagina de print
             localStorage.setItem("currentDevizPrint", JSON.stringify(devizData));
-            logAuditDevizFinal('PRINT', devizNrInput);
 
             // Deschidem pagina de printare într-un tab nou
             const printWindow = window.open("deviz-print.html", "_blank");
