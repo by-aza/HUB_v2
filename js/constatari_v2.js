@@ -440,14 +440,25 @@ async function getAuditActor() {
   }
   return auditActorPromise;
 }
-async function logConstatariAudit(constatareId, actiune, descriere) {
+/* numărul auto citit din fișă pentru audit; lipsa lui nu blochează operația */
+async function readAuditPlate(constatareId) {
+  try {
+    const { data } = await supabaseClient.from("constatari").select("nr_inmatriculare").eq("id", constatareId).maybeSingle();
+    return data?.nr_inmatriculare || "";
+  } catch (error) {
+    console.error("Audit Constatari:", error);
+    return "";
+  }
+}
+/* descrierea păstrează numărul auto de la momentul operației și identificatorul fișei */
+async function logConstatariAudit(constatareId, actiune, descriere, plate = "") {
   try {
     if (!constatareId) return;
     const actor = await getAuditActor();
     const payload = {
       modul: "Constatari",
       actiune,
-      descriere: limitAuditText(descriere, 180),
+      descriere: `${plate ? `${limitAuditText(plate, 20)} · ` : ""}constatare #${constatareId} · ${limitAuditText(descriere, 180)}`,
       entitate: "constatare",
       entitate_id: String(constatareId),
       user_id: actor.user_id,
@@ -1301,9 +1312,9 @@ async function createNewConstatareRecord(payload) {
     console.error("Integrarea Constatări → Clienți & Notificări:", integrationError);
     cnWarning = `Integrarea Clienți & Notificări nu a putut fi finalizată: ${integrationError?.message || "eroare necunoscută"}. Verifică manual legăturile.`;
   }
-  await logConstatariAudit(data.id, "CREATE", "Mașină introdusă în service");
+  await logConstatariAudit(data.id, "CREATE", "Mașină introdusă în service", insertPayload.nr_inmatriculare);
   if (insertPayload.responsabili) {
-    await logConstatariAudit(data.id, "ASSIGNMENT_CHANGE", `Repartizare: ${insertPayload.responsabili}`);
+    await logConstatariAudit(data.id, "ASSIGNMENT_CHANGE", `Repartizare: ${insertPayload.responsabili}`, insertPayload.nr_inmatriculare);
   }
   return { id: data.id, cnWarning };
 }
@@ -1531,7 +1542,7 @@ async function closeOpenAsteptareIntervals(constatareId, nowIso) {
     .is("sfarsit", null);
   if (error) throw error;
 }
-async function applyExistingCarStatusRules(constatareId, nextStatus) {
+async function applyExistingCarStatusRules(constatareId, nextStatus, previous = {}) {
   const nowIso = new Date().toISOString();
   const { data: currentRow, error: currentError } = await supabaseClient
     .from("constatari")
@@ -1539,6 +1550,7 @@ async function applyExistingCarStatusRules(constatareId, nextStatus) {
     .eq("id", constatareId)
     .single();
   if (currentError) throw currentError;
+  previous.status = currentRow?.status || ""; // statusul din DB dinaintea salvării, pentru audit
 
   const payload = { status: nextStatus };
 
@@ -1679,28 +1691,35 @@ async function saveDepartment(constatareId, key) {
     payload.status,
     payload.updated_at,
   );
+  const plate = await readAuditPlate(constatareId);
   await logConstatariAudit(
     constatareId,
     "DEPARTMENT_SAVE",
     `Secțiunea ${dept.title} actualizată`,
+    plate,
   );
   if (existingRow?.status !== payload.status) {
     await logConstatariAudit(
       constatareId,
       "DEPARTMENT_STATUS",
-      `Status ${dept.title}: ${payload.status}`,
+      existingRow?.status
+        ? `Status ${dept.title}: ${existingRow.status} → ${payload.status}`
+        : `Status ${dept.title}: ${payload.status}`,
+      plate,
     );
     if (payload.status === "Finalizat") {
       await logConstatariAudit(
         constatareId,
         "DEPARTMENT_DONE",
         `Secțiunea ${dept.title} finalizată`,
+        plate,
       );
     } else if (existingRow?.status === "Finalizat") {
       await logConstatariAudit(
         constatareId,
         "DEPARTMENT_REOPEN",
         `Secțiunea ${dept.title} redeschisă`,
+        plate,
       );
     }
   }
@@ -2658,7 +2677,8 @@ function historyContent(c) {
     ? `<div class="timeline">${logs
         .map((row) => {
           const title = limitAuditText(row.actiune || "Activitate", 70);
-          const description = limitAuditText(row.descriere || "", 180);
+          /* în istoricul fișei, prefixul cu număr și identificator este redundant */
+          const description = limitAuditText(String(row.descriere || "").replace(/^(?:[^·]{1,24} · )?constatare #\d+ · /, ""), 180);
           const user = limitAuditText(row.user_name || "Utilizator necunoscut", 80);
           return `<div class="event"><b>${escapeHtml(title)}</b>${description ? `<div>${escapeHtml(description)}</div>` : ""}<small>${formatDateTimeRO(row.created_at)} · ${escapeHtml(user)}</small></div>`;
         })
@@ -2926,9 +2946,11 @@ function renderDetail() {
           return;
         }
 
+        const statusBefore = {};
         const statusPayload = await applyExistingCarStatusRules(
           currentId,
           payload.status,
+          statusBefore,
         );
         const { data, error } = await supabaseClient
           .from("constatari")
@@ -2974,24 +2996,30 @@ function renderDetail() {
         }
         const nextStatus = mapStatus(payload.status).statusText;
         if (previousStatus && previousStatus !== nextStatus) {
+          const oldStatus = statusBefore.status ? mapStatus(statusBefore.status).statusText : "";
           await logConstatariAudit(
             currentId,
             "STATUS_CHANGE",
-            `Status general: ${nextStatus}`,
+            oldStatus && oldStatus !== nextStatus
+              ? `Status general: ${oldStatus} → ${nextStatus}`
+              : `Status general: ${nextStatus}`,
+            payload.nr_inmatriculare,
           );
           if (payload.status === "Finalizat") {
             await logConstatariAudit(
               currentId,
               "CAR_DONE",
               "Mașină confirmată finalizată",
+              payload.nr_inmatriculare,
             );
           } else if (payload.status === "Arhivat") {
-            await logConstatariAudit(currentId, "ARCHIVE", "Mașină arhivată");
+            await logConstatariAudit(currentId, "ARCHIVE", "Mașină arhivată", payload.nr_inmatriculare);
           } else if (previousCar.status === "archived") {
             await logConstatariAudit(
               currentId,
               "REACTIVATE",
               "Mașină reactivată",
+              payload.nr_inmatriculare,
             );
           }
         }
@@ -3001,6 +3029,7 @@ function renderDetail() {
             currentId,
             "ASSIGNMENT_CHANGE",
             `Repartizare: ${repartizare}`,
+            payload.nr_inmatriculare,
           );
         }
         /* sincronizează constatari_repartizari după salvarea reușită a constatării */
