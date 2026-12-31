@@ -1,5 +1,24 @@
 "use strict";
 
+(async () => {
+  // Verifică profilul înainte de inițializarea datelor modulului.
+  const {data: {session} = {}, error: sessionError} = await supabaseClient.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!session) {
+      window.location.href = '../admin/login.html';
+      return;
+  }
+  const {data: profile, error: profileError} = await supabaseClient.from('auth_profiles')
+      .select('rol_id, permissions').eq('id', session.user.id).maybeSingle();
+  if (profileError) throw profileError;
+  if (Number(profile?.rol_id) !== 1 && profile?.permissions?.clienti_notificari !== true) {
+      alert('Acces interzis! Nu ai permisiunea de a accesa acest modul.');
+      window.location.href = '../../index.html';
+      return;
+  }
+  document.body.inert = false;
+
+
 /* starea paginii păstrează numai selecțiile și filtrele reale */
 let activeDossierTab="general",activityScope="active",currentPage=1;
 let toastTimer=null,tableResizeTimer=null;
@@ -37,22 +56,11 @@ const dom={search:document.getElementById("globalSearch"),kpis:document.getEleme
 const automationSettingsButton=document.getElementById("automationSettingsBtn");
 
 /* afișează setările doar administratorului sau utilizatorului cu permisiunea dedicată */
-async function applyAutomationSettingsPermission(){
+function applyAutomationSettingsPermission(){
   if(!automationSettingsButton)return;
-  automationSettingsButton.hidden=true;
-  automationSettingsButton.style.display="none";
-  try{
-    const{data:{session}={},error:sessionError}=await supabaseClient.auth.getSession();
-    if(sessionError)throw sessionError;
-    if(!session)return;
-    /* preia rolul și permisiunile utilizatorului din auth_profiles */
-    const{data:profile,error:profileError}=await supabaseClient.from("auth_profiles").select("rol_id, permissions").eq("id",session.user.id).maybeSingle();
-    if(profileError)throw profileError;
-    const canConfigure=Number(profile?.rol_id)===1||profile?.permissions?.clienti_notificari_config===true;
-    if(canConfigure){automationSettingsButton.hidden=false;automationSettingsButton.style.removeProperty("display")}
-  }catch(error){
-    console.error("Nu s-a putut verifica permisiunea pentru setările modulului:",error);
-  }
+  const canConfigure=Number(profile.rol_id)===1||profile.permissions?.clienti_notificari_config===true;
+  automationSettingsButton.hidden=!canConfigure;
+  automationSettingsButton.style.display=canConfigure?"":"none";
 }
 
 /* utilitarele normalizează și formatează datele afișate */
@@ -1080,7 +1088,7 @@ dom.vehicleForm.addEventListener("submit",async event=>{
 function openRealAdvanceForm(){
   const row=clientVehicleRows.find(item=>String(item.vehicleId)===String(selectedRealVehicleId));
   if(!row)return;
-  realAdvanceFormContext={vehicleId:row.vehicleId};dom.advanceForm.reset();
+  realAdvanceFormContext={vehicleId:row.vehicleId,createForm:{}};dom.advanceForm.reset();
   document.querySelector("#advanceFormModal .cn-eyebrow").textContent="AVANS CLIENT";
   document.getElementById("advanceFormTitle").textContent="Adaugă avans";
   document.getElementById("advanceFormVehicle").textContent=`${row.plate||"Fără număr auto"} · ${row.makeModel||"Vehicul nespecificat"}`;
@@ -1101,43 +1109,37 @@ async function refreshRealVehicleAdvances(vehicleId,advanceId=null){
   if(String(selectedRealVehicleId)===key){renderRealDossier();lucide.createIcons()}
 }
 
-/* salvează fișa și plata inițială în tabelele existente, cu rollback compensator la eroarea plății */
+/* salvează fișa și plata inițială într-o singură tranzacție (RPC create_avans_with_payment) */
 async function saveRealAdvance(event){
-  const form=event.currentTarget,row=clientVehicleRows.find(item=>String(item.vehicleId)===String(realAdvanceFormContext?.vehicleId)),button=form.querySelector('button[type="submit"]');
+  const form=event.currentTarget,context=realAdvanceFormContext,row=clientVehicleRows.find(item=>String(item.vehicleId)===String(context?.vehicleId)),button=form.querySelector('button[type="submit"]');
   if(!row)return;
   const amount=Number(form.elements.amount.value);
   if(!Number.isFinite(amount)||amount<.01){showToast("Plata inițială trebuie să fie mai mare decât 0.");return}
   button.disabled=true;button.textContent="Se salvează...";
-  let createdId=null;
   try{
     /* vehicle_id și numărul auto provin exclusiv din vehiculul selectat */
-    const{data:created,error:createError}=await supabaseClient.from("evidente_avansuri").insert([{
-      vehicle_id:row.vehicleId,
-      nr_inmatriculare:row.plate||null,
-      model_masina:row.makeModel||null,
-      data_crearii:form.elements.date.value,
+    const result=await window.HubAvansCreate.submit(supabaseClient,context.createForm,{
+      vehicleId:row.vehicleId,
+      nrInmatriculare:row.plate||null,
+      modelMasina:row.makeModel||null,
+      dataCrearii:form.elements.date.value,
       observatii:form.elements.notes.value.trim()||null,
-      este_arhivat:false
-    }]).select("id").single();
-    if(createError)throw createError;
-    createdId=created.id;
-    const{error:paymentError}=await supabaseClient.from("evidente_avansuri_plati").insert([{
-      avans_id:createdId,
       suma:amount,
-      metoda_plata:form.elements.method.value,
-      observatii:null,
-      data_platii:new Date().toISOString()
-    }]);
-    if(paymentError){
-      const{error:rollbackError}=await supabaseClient.from("evidente_avansuri").delete().eq("id",createdId);
-      if(rollbackError)console.error("Rollback-ul fișei fără plată a eșuat:",rollbackError);
-      throw paymentError;
-    }
+      metodaPlata:form.elements.method.value
+    });
     closeModal(dom.advanceFormModal);realAdvanceFormContext=null;
-    await refreshRealVehicleAdvances(row.vehicleId,createdId);
-    showToast("Avansul și plata au fost salvate.");
+    await refreshRealVehicleAdvances(row.vehicleId,result.avansId);
+    if(!result.replayed)showToast("Avansul și plata au fost salvate.");
+    else alert(`Avansul fusese deja salvat (AV-${result.avansId}). Nu s-a creat un duplicat.`);
   }catch(error){
-    console.error("Avansul nu a putut fi salvat:",error);showToast("Avansul nu a putut fi salvat.");
+    console.error("Avansul nu a putut fi salvat:",error);
+    if(error.conflict){
+      /* prima încercare există deja: dosarul reîncărcat o arată înainte de o nouă adăugare */
+      closeModal(dom.advanceFormModal);realAdvanceFormContext=null;
+      await refreshRealVehicleAdvances(row.vehicleId);
+      alert(`${error.message} Verificați avansurile înainte de a adăuga altul.`);
+    }else if(error.uncertain)alert(error.message);
+    else showToast("Avansul nu a putut fi salvat.");
   }finally{button.disabled=false;button.textContent="Salvează"}
 }
 
@@ -1509,3 +1511,9 @@ window.addEventListener("resize",()=>{clearTimeout(tableResizeTimer);tableResize
 applyAutomationSettingsPermission();
 refreshAll();
 loadClientVehicleRows();
+
+})().catch(error => {
+  console.error(error);
+  alert('Acces interzis! Permisiunea modulului nu a putut fi verificată.');
+  window.location.href = '../../index.html';
+});

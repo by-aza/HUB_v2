@@ -11,6 +11,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="/js/config.js"></script>
     <script src="/js/audit.js"></script>
+    <!-- salvarea atomică a avansului cu plata inițială -->
+    <script src="/js/avans-create.js?v=h04-20261231b"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <link rel="stylesheet" href="/css/style.css">
 <style>
@@ -774,6 +776,8 @@
         let currentPaymentAvansId = null;
         let editingPaymentId = null;
         let editingAvansId = null;
+        /* cererea de creare a formularului deschis; își păstrează ID-ul până la confirmare */
+        let avansCreateForm = {};
 
         const todayYyyyMmDd = () => {
             const d = new Date();
@@ -1079,6 +1083,7 @@
 
         function openModal() {
             editingAvansId = null;
+            avansCreateForm = {};
             document.getElementById('avansForm').reset();
             document.getElementById('avansData').value = todayYyyyMmDd();
             document.getElementById('avansModalTitle').textContent = 'Adaugă Avans';
@@ -1270,6 +1275,9 @@
                 observatii: document.getElementById('avansObservatii').value.trim() || null,
             };
 
+            /* mesaj afișat când baza avea deja salvată această cerere */
+            let replayNotice = '';
+
             try {
                 /* lipsa unei potriviri C&N nu blochează avansul și lasă explicit legătura goală */
                 const vehicleId = await findCnVehicleId(nrInmatriculareNormalized);
@@ -1289,45 +1297,39 @@
                         throw new Error('Suma avansului trebuie să fie mai mare decât 0.');
                     }
 
-                    const createPayload = {
-                        ...payload,
-                        detalii_avans: null,
-                        este_arhivat: false,
-                    };
-
-                    const { data: createdAvans, error: createError } = await sb
-                        .from('evidente_avansuri')
-                        .insert([createPayload])
-                        .select('id')
-                        .single();
-                    if (createError) throw createError;
-
-                    const paymentPayload = {
-                        avans_id: createdAvans.id,
+                    /* fișa și plata inițială se salvează într-o singură tranzacție */
+                    const result = await window.HubAvansCreate.submit(sb, avansCreateForm, {
+                        dataCrearii: payload.data_crearii,
+                        modelMasina: payload.model_masina,
+                        nrInmatriculare: payload.nr_inmatriculare,
+                        observatii: payload.observatii,
+                        vehicleId,
                         suma: initialAmount,
-                        metoda_plata: document.getElementById('initialPaymentMethod').value,
-                        data_platii: new Date().toISOString(),
-                    };
+                        metodaPlata: document.getElementById('initialPaymentMethod').value,
+                    });
 
-                    const { error: paymentError } = await sb
-                        .from('evidente_avansuri_plati')
-                        .insert([paymentPayload]);
-
-                    if (paymentError) {
-                        console.error(paymentError);
-                        await sb.from('evidente_avansuri').delete().eq('id', createdAvans.id);
-                        throw paymentError;
+                    if (result.firstConfirmation) {
+                        const entityId = getAvansEntityId({ ...payload, id: result.avansId }, result.avansId);
+                        logAvansAudit('CREATE', `A introdus avans pentru deviz ${entityId}`, entityId);
                     }
-
-                    const entityId = getAvansEntityId({ ...createPayload, id: createdAvans.id }, createdAvans.id);
-                    logAvansAudit('CREATE', `A introdus avans pentru deviz ${entityId}`, entityId);
+                    if (result.replayed) {
+                        replayNotice = `Avansul fusese deja salvat (AV-${result.avansId}). Nu s-a creat un duplicat.`;
+                    }
                 }
                 closeModal();
                 await fetchAvansuri();
                 setStatusMessage(vehicleId ? 'Vehicul C&N identificat' : 'Avans nelegat de C&N');
+                if (replayNotice) alert(replayNotice);
             } catch (err) {
                 console.error('Error saving avans:', err);
-                alert('Eroare la salvare: ' + (err.message || 'Server error'));
+                if (err.conflict) {
+                    /* prima încercare există deja: lista reîncărcată o arată înainte de o nouă adăugare */
+                    closeModal();
+                    await fetchAvansuri();
+                    alert(`${err.message} Verificați lista înainte de a adăuga alt avans.`);
+                } else {
+                    alert(err.uncertain ? err.message : 'Eroare la salvare: ' + (err.message || 'Server error'));
+                }
             } finally {
                 btn.disabled = false;
                 btn.textContent = originalText;

@@ -9,7 +9,7 @@
   <!-- Conexiunea Supabase existentă în HUB pentru sesiune și profil -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../../js/config.js"></script>
 </head>
-<body>
+<body inert>
   <!-- antetul compact păstrează identitatea HUB și căutarea globală -->
   <header class="cn-topbar"><a href="../../index.html" class="cn-back-link group"><i class="group-hover:-translate-x-1 transition-transform" data-lucide="arrow-left"></i><span>Înapoi</span></a><div class="cn-brand"><span class="cn-brand-icon"><i data-lucide="users-round"></i></span><div><div class="cn-title-line"><h1>Clienți &amp; Notificări</h1></div><p>Clienți, vehicule, avansuri și termene într-o singură fișă</p></div></div><div class="cn-header-actions"><label class="cn-global-search"><i data-lucide="search"></i><input id="globalSearch" type="search" placeholder="Caută client, telefon, email, nr. auto sau VIN..." autocomplete="off"><kbd>/</kbd></label><button id="newClientBtn" class="cn-button cn-button-primary" type="button"><i data-lucide="plus"></i> Client nou</button></div></header>
   <main class="cn-page">
@@ -46,5 +46,5 @@
   <!-- dialog reutilizat pentru notițe, previzualizări și permisiuni -->
   <div id="actionModal" class="cn-modal-overlay" hidden><div class="cn-modal cn-action-modal"><header class="cn-modal-header"><div><span id="actionEyebrow" class="cn-eyebrow">ACȚIUNE</span><h2 id="actionModalTitle">Previzualizare</h2></div><button class="cn-icon-button" data-close-modal="actionModal"><i data-lucide="x"></i></button></header><div id="actionModalBody" class="cn-modal-body"></div><!-- Footerul modalului afișează salvarea numai în taburile configurabile --><footer class="cn-modal-footer"><span id="moduleSettingsStatus" class="cn-module-settings-status" role="status" aria-live="polite" hidden></span><button id="moduleSettingsSaveBtn" class="cn-button cn-button-primary" type="button" hidden><i data-lucide="save"></i> Salvează setările</button><button class="cn-button cn-button-primary" data-close-modal="actionModal">Închide</button></footer></div></div>
   <!-- mesajele scurte confirmă operațiile utilizatorului -->
-  <div id="toast" class="cn-toast" role="status" aria-live="polite"></div><script src="../../js/clienti-notificari.js?v=20261117-dossier"></script>
+  <div id="toast" class="cn-toast" role="status" aria-live="polite"></div><script src="../../js/avans-create.js?v=h04-20261231b"></script><script src="../../js/clienti-notificari.js?v=h04-20261231b"></script>
 </body></html>

@@ -16,7 +16,7 @@
         input[type="date"] { color-scheme: dark; }
     </style>
 </head>
-<body class="text-slate-200 font-sans p-4 md:p-6 min-h-screen flex flex-col">
+<body inert class="text-slate-200 font-sans p-4 md:p-6 min-h-screen flex flex-col">
     <div class="max-w-5xl mx-auto space-y-4 flex flex-col flex-1 w-full">
         
         <!-- TOP BAR (Ceas & Status) -->
@@ -169,10 +169,6 @@
             return isNaN(d) ? '--' : d.toLocaleTimeString('ro-RO', { hour12: false });
         }
 
-        setInterval(() => {
-            document.getElementById('live-clock').textContent = new Date().toLocaleTimeString('ro-RO', { hour12: false });
-        }, 1000);
-
         async function checkConnection() {
             try {
                 const { error } = await sb.from('generator_logs').select('id').limit(1);
@@ -191,7 +187,6 @@
                 text.textContent = "Offline";
             }
         }
-        setInterval(checkConnection, 5000);
 
         function calculateMaintenance() {
             const limit = parseFloat(localStorage.getItem('maint_limit') || '100');
@@ -448,41 +443,6 @@
             }, 3500);
         }
 
-        // Subscripție Realtime pentru notificări și refresh date
-        const logSubscription = sb.channel('generator_changes')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'generator_logs' }, payload => {
-                console.log('Realtime event received:', payload);
-                
-                if (payload.eventType === 'INSERT') {
-                    const rec = payload.new;
-                    if (rec.litri_motorina && rec.observatii?.includes('Alimentare')) {
-                        sendSystemNotification("⛽ Alimentare Nouă", `S-au alimentat ${rec.litri_motorina} litri!`);
-                    } else if (rec.ora_start && !rec.ora_stop) {
-                        sendSystemNotification("🚀 Generator", "Generatorul a fost PORNIT!");
-                    }
-                } else if (payload.eventType === 'UPDATE') {
-                    const rec = payload.new;
-                    const old = payload.old;
-                    if (rec.ora_stop && !payload.old?.ora_stop) {
-                        sendSystemNotification("🛑 Generator", "Generatorul a fost OPRIT!");
-                    }
-                }
-                
-                // Reîmprospătează datele pe ecran la orice schimbare
-                init();
-            })
-            .subscribe();
-
-        // Automatizare Reset Zilnic (Miezul Nopții)
-        let lastDate = new Date().toLocaleDateString('sv-SE');
-        setInterval(() => {
-            const today = new Date().toLocaleDateString('sv-SE');
-            if (today !== lastDate) {
-                lastDate = today;
-                init(); 
-            }
-        }, 30000);
-
         function changeMaintLimit() {
             const current = localStorage.getItem('maint_limit') || '100';
             const val = prompt("Introdu limita nouă pentru mentenanță (ore):", current);
@@ -493,7 +453,72 @@
             }
         }
 
-        window.onload = () => {
+        window.onload = async () => {
+            try {
+                // Verifică profilul înainte de inițializarea datelor modulului.
+                const {data: {session} = {}, error: sessionError} = await sb.auth.getSession();
+                if (sessionError) throw sessionError;
+                if (!session) {
+                    window.location.href = '../admin/login.html';
+                    return;
+                }
+                const {data: profile, error: profileError} = await sb.from('auth_profiles')
+                    .select('rol_id, permissions').eq('id', session.user.id).maybeSingle();
+                if (profileError) throw profileError;
+                if (Number(profile?.rol_id) !== 1 && profile?.permissions?.generator !== true) {
+                    alert('Acces interzis! Nu ai permisiunea de a accesa acest modul.');
+                    window.location.href = '../../index.html';
+                    return;
+                }
+                document.body.inert = false;
+            } catch (error) {
+                console.error(error);
+                alert('Acces interzis! Permisiunea modulului nu a putut fi verificată.');
+                window.location.href = '../../index.html';
+                return;
+            }
+
+            setInterval(() => {
+                document.getElementById('live-clock').textContent = new Date().toLocaleTimeString('ro-RO', { hour12: false });
+            }, 1000);
+
+            setInterval(checkConnection, 5000);
+
+            // Subscripție Realtime pentru notificări și refresh date
+            sb.channel('generator_changes')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'generator_logs' }, payload => {
+                    console.log('Realtime event received:', payload);
+
+                    if (payload.eventType === 'INSERT') {
+                        const rec = payload.new;
+                        if (rec.litri_motorina && rec.observatii?.includes('Alimentare')) {
+                            sendSystemNotification("⛽ Alimentare Nouă", `S-au alimentat ${rec.litri_motorina} litri!`);
+                        } else if (rec.ora_start && !rec.ora_stop) {
+                            sendSystemNotification("🚀 Generator", "Generatorul a fost PORNIT!");
+                        }
+                    } else if (payload.eventType === 'UPDATE') {
+                        const rec = payload.new;
+                        const old = payload.old;
+                        if (rec.ora_stop && !payload.old?.ora_stop) {
+                            sendSystemNotification("🛑 Generator", "Generatorul a fost OPRIT!");
+                        }
+                    }
+
+                    // Reîmprospătează datele pe ecran la orice schimbare
+                    init();
+                })
+                .subscribe();
+
+            // Automatizare Reset Zilnic (Miezul Nopții)
+            let lastDate = new Date().toLocaleDateString('sv-SE');
+            setInterval(() => {
+                const today = new Date().toLocaleDateString('sv-SE');
+                if (today !== lastDate) {
+                    lastDate = today;
+                    init();
+                }
+            }, 30000);
+
             const limit = localStorage.getItem('maint_limit') || '100';
             document.getElementById('maint-limit-text').textContent = limit;
             init();
