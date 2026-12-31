@@ -1911,6 +1911,12 @@
                             <button id="devize-estimative-tab" type="button" onclick="switchDevizeSubtab('devize-estimative-tab')" class="devize-subtab-btn active rounded-xl px-4 py-2 text-sm font-semibold">Devize Estimative</button>
                             <button id="devize-finale-tab" type="button" onclick="switchDevizeSubtab('devize-finale-tab')" class="devize-subtab-btn rounded-xl px-4 py-2 text-sm font-semibold">Devize Finale</button>
                         </div>
+                        <!-- Căutare comună celor două file și contor pentru lista vizibilă. -->
+                        <div class="mt-3 flex flex-wrap items-center gap-2">
+                            <input id="admin-devize-search" type="search" aria-label="Caută devize" placeholder="Număr, înmatriculare, client sau model" class="min-w-0 flex-1 sm:flex-none sm:w-80 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-100">
+                            <button id="admin-devize-clear" type="button" class="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-200">Golește</button>
+                            <span id="admin-devize-count" role="status" class="text-xs text-slate-400"></span>
+                        </div>
                     </div>
 
                     <div id="devize-estimative-tab-panel" class="devize-subtab-panel glass-panel admin-table-panel overflow-hidden">
@@ -2621,6 +2627,7 @@
             document.querySelectorAll('.devize-subtab-panel').forEach((panel) => {
                 panel.classList.toggle('hidden', panel.id !== `${tabId}-panel`);
             });
+            updateDevizeSearch();
         }
 
         // Schimbă zona vizibilă din administrarea consumabilelor
@@ -3036,12 +3043,54 @@
             }
         }
 
-        function renderDevizeEstimativeRows(rows) {
+        // Păstrează listele încărcate și ordinea lor pentru filtrarea locală.
+        const devizeSearchRows = { estimative: null, finale: null };
+        const devizeSearchInput = document.getElementById('admin-devize-search');
+        const devizeSearchCount = document.getElementById('admin-devize-count');
+
+        const normalizeDevizeSearch = value => String(value ?? '')
+            .normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+        function updateDevizeSearch() {
+            const isFinal = document.getElementById('devize-finale-tab').classList.contains('active');
+            const rows = isFinal ? devizeSearchRows.finale : devizeSearchRows.estimative;
+            devizeSearchCount.textContent = '';
+            if (!rows) return;
+
+            const query = normalizeDevizeSearch(devizeSearchInput.value);
+            const prefix = isFinal ? 'df' : 'd';
+            const numberPattern = new RegExp(`^(?:${prefix}[-\\s]*)?0*(\\d+)$`);
+            const queryNumber = query.match(numberPattern)?.[1];
+            const compactQuery = query.replace(/[\s-]/g, '');
+            const matches = rows.filter(row => {
+                const id = normalizeDevizeSearch(isFinal ? row.id_deviz_final : row.id_deviz);
+                const plate = normalizeDevizeSearch(row.nr_inmatriculare).replace(/[\s-]/g, '');
+                const idNumber = id.match(numberPattern)?.[1];
+                return !query || id.includes(query)
+                    || (queryNumber !== undefined && idNumber === queryNumber)
+                    || (compactQuery && plate.includes(compactQuery))
+                    || [row.client, row.nume_client, isFinal ? row.auto : row.autovehicul]
+                        .some(value => normalizeDevizeSearch(value).includes(query));
+            });
+            devizeSearchCount.textContent = `${matches.length} din ${rows.length} devize`;
+            const noMatches = Boolean(query && !matches.length);
+            if (isFinal) renderDevizeFinaleRows(matches, noMatches);
+            else renderDevizeEstimativeRows(matches, noMatches);
+        }
+
+        devizeSearchInput.addEventListener('input', updateDevizeSearch);
+        document.getElementById('admin-devize-clear').addEventListener('click', () => {
+            devizeSearchInput.value = '';
+            updateDevizeSearch();
+            devizeSearchInput.focus();
+        });
+
+        function renderDevizeEstimativeRows(rows, noMatches) {
             const tbody = document.getElementById('tbody-devize-estimative');
             if (!tbody) return;
 
             if (!rows.length) {
-                tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Nu există devize estimative.</td></tr>';
+                tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">${noMatches ? 'Niciun deviz nu corespunde căutării.' : 'Nu există devize estimative.'}</td></tr>`;
                 return;
             }
 
@@ -3065,12 +3114,12 @@
             }).join('');
         }
 
-        function renderDevizeFinaleRows(rows) {
+        function renderDevizeFinaleRows(rows, noMatches) {
             const tbody = document.getElementById('tbody-devize-finale');
             if (!tbody) return;
 
             if (!rows.length) {
-                tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Nu există devize finale.</td></tr>';
+                tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">${noMatches ? 'Niciun deviz nu corespunde căutării.' : 'Nu există devize finale.'}</td></tr>`;
                 return;
             }
 
@@ -3222,6 +3271,8 @@
             const tbody = document.getElementById('tbody-devize-estimative');
             if (!tbody) return;
 
+            devizeSearchRows.estimative = null;
+            updateDevizeSearch();
             tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Se încarcă devizele estimative...</td></tr>';
 
             try {
@@ -3232,7 +3283,8 @@
 
                 if (error) throw error;
 
-                renderDevizeEstimativeRows(data || []);
+                devizeSearchRows.estimative = data || [];
+                updateDevizeSearch();
             } catch (error) {
                 tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-rose-400">Eroare: ${escapeHtml(error.message || 'Nu s-au putut încărca devizele estimative.')}</td></tr>`;
             }
@@ -3243,6 +3295,8 @@
             const tbody = document.getElementById('tbody-devize-finale');
             if (!tbody) return;
 
+            devizeSearchRows.finale = null;
+            updateDevizeSearch();
             tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Se încarcă devizele finale...</td></tr>';
 
             try {
@@ -3253,7 +3307,8 @@
 
                 if (error) throw error;
 
-                renderDevizeFinaleRows(data || []);
+                devizeSearchRows.finale = data || [];
+                updateDevizeSearch();
             } catch (error) {
                 tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-rose-400">Eroare: ${escapeHtml(error.message || 'Nu s-au putut încărca devizele finale.')}</td></tr>`;
             }
